@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_permission
@@ -161,6 +161,74 @@ def delete_project(
         meta={"name": project.name},
         ip_address=_ip(request),
     )
+
+    # Hapus data turunan project secara bersih
+    from app.models.capture import CaptureSession, Interaction, Screen, ScreenElement
+    from app.models.demo import DemoLink, DemoScenario
+    from app.models.document import Document
+    from app.models.reconstruction import (
+        Reconstruction,
+        ReconstructionAssumption,
+        ReconstructionComponent,
+    )
+    from app.models.simulation import (
+        Simulation,
+        SimulationDataset,
+        SimulationScreen,
+        SimulationTutorial,
+        SimulationWorkflow,
+        SimulationWorkflowRecord,
+    )
+
+    screen_ids = list(db.scalars(select(Screen.id).where(Screen.project_id == project_id)).all())
+    if screen_ids:
+        recon_ids = list(
+            db.scalars(
+                select(Reconstruction.id).where(Reconstruction.screen_id.in_(screen_ids))
+            ).all()
+        )
+        if recon_ids:
+            db.execute(
+                delete(ReconstructionComponent).where(
+                    ReconstructionComponent.reconstruction_id.in_(recon_ids)
+                )
+            )
+            db.execute(
+                delete(ReconstructionAssumption).where(
+                    ReconstructionAssumption.reconstruction_id.in_(recon_ids)
+                )
+            )
+            db.execute(delete(Reconstruction).where(Reconstruction.id.in_(recon_ids)))
+
+        db.execute(delete(ScreenElement).where(ScreenElement.screen_id.in_(screen_ids)))
+        db.execute(delete(Interaction).where(Interaction.screen_id.in_(screen_ids)))
+        db.execute(delete(SimulationScreen).where(SimulationScreen.screen_id.in_(screen_ids)))
+        db.execute(delete(Screen).where(Screen.id.in_(screen_ids)))
+
+    sim_ids = list(db.scalars(select(Simulation.id).where(Simulation.project_id == project_id)).all())
+    if sim_ids:
+        db.execute(
+            delete(SimulationWorkflowRecord).where(
+                SimulationWorkflowRecord.simulation_id.in_(sim_ids)
+            )
+        )
+        db.execute(
+            delete(SimulationWorkflow).where(SimulationWorkflow.simulation_id.in_(sim_ids))
+        )
+        db.execute(
+            delete(SimulationTutorial).where(SimulationTutorial.simulation_id.in_(sim_ids))
+        )
+        db.execute(
+            delete(SimulationDataset).where(SimulationDataset.simulation_id.in_(sim_ids))
+        )
+        db.execute(delete(SimulationScreen).where(SimulationScreen.simulation_id.in_(sim_ids)))
+        db.execute(delete(Simulation).where(Simulation.id.in_(sim_ids)))
+
+    db.execute(delete(CaptureSession).where(CaptureSession.project_id == project_id))
+    db.execute(delete(Document).where(Document.project_id == project_id))
+    db.execute(delete(DemoScenario).where(DemoScenario.project_id == project_id))
+    db.execute(delete(DemoLink).where(DemoLink.project_id == project_id))
+
     db.delete(project)
     db.commit()
     return MessageResponse(message="Project berhasil dihapus")

@@ -151,3 +151,34 @@ def test_list_pagination_and_search(
     assert body["page_size"] == 2
     assert len(body["items"]) == 2
     assert body["total"] >= 3
+
+
+def test_delete_project_cascades_children(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    app_id = _create_application(client, auth_headers, name="App Cascade Test").json()["id"]
+    client.patch(
+        f"/api/v1/applications/{app_id}/authorization",
+        headers=auth_headers,
+        json={"authorization_status": "approved", "authorization_ref": "REF/TEST/CASCADE"},
+    )
+    p_res = client.post(
+        f"/api/v1/applications/{app_id}/projects",
+        headers=auth_headers,
+        json={"name": "Project Cascade"},
+    )
+    assert p_res.status_code == 201
+    project_id = p_res.json()["id"]
+
+    # Start capture session
+    sess_res = client.post(
+        f"/api/v1/projects/{project_id}/capture-sessions",
+        headers=auth_headers,
+        json={},
+    )
+    assert sess_res.status_code == 201
+
+    # Delete project should cascade cleanly without FK errors
+    del_res = client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers)
+    assert del_res.status_code == 200
+    assert del_res.json()["message"] == "Project berhasil dihapus"

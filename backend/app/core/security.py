@@ -65,6 +65,29 @@ def decode_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
 
 
+def create_demo_token(demo_token: str, *, expires_minutes: int = 240) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=expires_minutes)
+    payload: dict[str, Any] = {
+        "sub": demo_token,
+        "type": "demo_access",
+        "jti": secrets.token_hex(8),
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
+
+
+def verify_demo_token(signed_token: str | None, expected_demo_token: str) -> bool:
+    if not signed_token:
+        return False
+    try:
+        payload = decode_token(signed_token)
+    except jwt.PyJWTError:
+        return False
+    return payload.get("type") == "demo_access" and payload.get("sub") == expected_demo_token
+
+
 def generate_refresh_token() -> str:
     return secrets.token_urlsafe(48)
 

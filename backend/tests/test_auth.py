@@ -15,6 +15,15 @@ def test_health(client: TestClient) -> None:
     assert response.json()["status"] == "ok"
 
 
+def test_system_info(client: TestClient, auth_headers: dict[str, str]) -> None:
+    response = client.get("/api/v1/system/info", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["app_name"] == "NigmaSim"
+    assert "ai_vision" in data
+    assert "database_type" in data
+
+
 def test_login_success(client: TestClient) -> None:
     response = client.post(
         "/api/v1/auth/login",
@@ -146,3 +155,53 @@ def test_login_is_audited(client: TestClient) -> None:
     with SessionLocal() as db:
         actions = list(db.scalars(select(AuditLog.action)))
     assert "auth.login" in actions
+
+
+def test_change_password_flow(client: TestClient, auth_headers: dict[str, str]) -> None:
+    # 1. Wrong current password -> 401
+    bad_res = client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "wrong-password", "new_password": "NewSecret#12345"},
+    )
+    assert bad_res.status_code == 401
+
+    # 2. Same as current password -> 409
+    same_res = client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "AdminTest#123", "new_password": "AdminTest#123"},
+    )
+    assert same_res.status_code == 409
+
+    # 3. Too short (<8 chars) -> 422
+    short_res = client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "AdminTest#123", "new_password": "short"},
+    )
+    assert short_res.status_code == 422
+
+    # 4. Success -> 200
+    ok_res = client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "AdminTest#123", "new_password": "NewSecret#12345"},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["message"] == "Password berhasil diubah"
+
+    # 5. Login with new password works
+    login_new = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@nigmasim.com", "password": "NewSecret#12345"},
+    )
+    assert login_new.status_code == 200
+
+    # 6. Restore password back so other tests in test suite continue to pass
+    restore_res = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": f"Bearer {login_new.json()['access_token']}"},
+        json={"current_password": "NewSecret#12345", "new_password": "AdminTest#123"},
+    )
+    assert restore_res.status_code == 200

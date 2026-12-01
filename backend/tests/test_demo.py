@@ -275,6 +275,7 @@ def test_public_demo_verify_correct_password(
     body = response.json()
     assert body["access_granted"] is True
     assert body["token"] == token
+    assert isinstance(body["access_token"], str) and len(body["access_token"]) > 0
     assert body["screen_ids"] == [1]
 
 
@@ -320,14 +321,102 @@ def test_public_demo_screens_requires_token_when_protected(
     )
     assert response.status_code == 403, response.text
 
-    # Token benar -> 200
+    # Token palsu yang ditebak dari URL -> 403
     response = client.get(
         f"/api/v1/public/demo/{token}/screens",
         headers={"X-Demo-Token": f"demo:{token}"},
     )
+    assert response.status_code == 403, response.text
+
+    # Verifikasi sandi untuk memperoleh access_token yang ditandatangani
+    verify_res = client.post(
+        f"/api/v1/public/demo/{token}/verify",
+        json={"password": "kunci"},
+    )
+    assert verify_res.status_code == 200, verify_res.text
+    access_token = verify_res.json()["access_token"]
+
+    # Token hasil verifikasi -> 200
+    response = client.get(
+        f"/api/v1/public/demo/{token}/screens",
+        headers={"X-Demo-Token": access_token},
+    )
     assert response.status_code == 200, response.text
     screens = response.json()
     assert len(screens) == 1
+
+
+def test_public_demo_expired_link_rejected(
+    client: TestClient, auth_headers: dict[str, str], project_with_screens: int
+) -> None:
+    created = client.post(
+        "/api/v1/demo-links",
+        headers=auth_headers,
+        json={
+            "name": "Kedaluwarsa",
+            "project_id": project_with_screens,
+            "screen_ids": [1],
+            "expires_at": "2020-01-01T00:00:00Z",
+        },
+    ).json()
+    token = created["token"]
+
+    assert client.get(f"/api/v1/public/demo/{token}").status_code == 404
+    assert client.get(f"/api/v1/public/demo/{token}/screens").status_code == 404
+
+
+def test_public_demo_screenshot_endpoint(
+    client: TestClient, auth_headers: dict[str, str], project_with_screens: int, tmp_path
+) -> None:
+    from pathlib import Path
+    from PIL import Image
+    from app.core.config import settings
+
+    with SessionLocal() as db:
+        screen = db.query(Screen).filter(Screen.project_id == project_with_screens).first()
+        assert screen is not None
+        img_path = (settings.storage_path / screen.screenshot_path).resolve()
+        img_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (40, 30), (10, 20, 30)).save(img_path, format="PNG")
+        screen_id = screen.id
+
+    created = client.post(
+        "/api/v1/demo-links",
+        headers=auth_headers,
+        json={
+            "name": "Dengan Screenshot",
+            "project_id": project_with_screens,
+            "screen_ids": [screen_id],
+            "password": "rahasia",
+        },
+    ).json()
+    token = created["token"]
+
+    # Tanpa token -> 403
+    assert (
+        client.get(f"/api/v1/public/demo/{token}/screens/{screen_id}/screenshot").status_code
+        == 403
+    )
+
+    access_token = client.post(
+        f"/api/v1/public/demo/{token}/verify",
+        json={"password": "rahasia"},
+    ).json()["access_token"]
+
+    # Dengan token query param (seperti tag <img>) -> 200 PNG
+    ok_res = client.get(
+        f"/api/v1/public/demo/{token}/screens/{screen_id}/screenshot?demo_token={access_token}"
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.headers["content-type"] == "image/png"
+
+    # Layar di luar screen_ids demo -> 404
+    assert (
+        client.get(
+            f"/api/v1/public/demo/{token}/screens/999999/screenshot?demo_token={access_token}"
+        ).status_code
+        == 404
+    )
 
 
 def test_public_demo_inactive_link(

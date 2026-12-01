@@ -23,7 +23,34 @@ export interface SimOption {
   parent?: string
 }
 
+export interface SimSidebarTheme {
+  backgroundColor?: string
+  color?: string
+  borderColor?: string
+  activeBackground?: string
+  activeColor?: string
+  brand?: {
+    name?: string
+    subtitle?: string
+    logoSvg?: string
+    statusDotColor?: string
+  }
+  user?: {
+    name?: string
+    role?: string
+    avatar?: string
+    badgeText?: string
+  }
+  sectionTitle?: string
+  bottomWidget?: {
+    badge?: string
+    badgeTag?: string
+    text?: string
+  }
+}
+
 export interface SimVisualTheme {
+  sidebar?: SimSidebarTheme
   page?: {
     backgroundColor?: string
     fontFamily?: string
@@ -100,15 +127,29 @@ export interface SimStat {
   label: string
   value: string
   hint?: string
+  tone?: 'default' | 'danger' | 'warning' | 'success' | 'info'
+  iconSvg?: string
+  subItems?: Array<{ label: string; value: string; color?: string }>
+  footerBadge?: { label: string; text?: string; tone?: string }
 }
 
 export type SimButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
+
+export type SimActionIntent =
+  | 'create'
+  | 'detail'
+  | 'navigate'
+  | 'export'
+  | 'filter'
+  | 'toast'
 
 export interface SimAction {
   label: string
   variant?: SimButtonVariant
   toast?: string
   navigateTo?: string
+  intent?: SimActionIntent
+  targetDataset?: string
 }
 
 export interface SimTableFilter {
@@ -120,6 +161,39 @@ export interface SimTableFilter {
 export interface SimPrefill {
   label: string
   values: Record<string, string | boolean>
+}
+
+/** Satu kartu di dalam form multi-kartu (mis. Informasi Dokumen + Peserta). */
+export interface SimFormGroup {
+  key?: string
+  title?: string
+  description?: string
+  fields: SimField[]
+  actions?: SimAction[]
+  style?: Record<string, string | number>
+}
+
+export interface SimCardItem {
+  title: string
+  subtitle?: string
+  description?: string
+  badge?: string
+  meta?: string
+  iconSvg?: string
+  actions?: SimAction[]
+}
+
+export interface SimTab {
+  key: string
+  label: string
+  badge?: string
+  sections: SimSection[]
+}
+
+export interface SimTranscriptLine {
+  time?: string
+  speaker?: string
+  text: string
 }
 
 /** Slot tautan di kanan baris checkbox (mis. "Lupa Password?"). */
@@ -145,15 +219,26 @@ export type SimSection =
       dataset?: string
       /** Tautan opsional di kanan baris checkbox. */
       linkRight?: SimLinkRight
+      /**
+       * Bila diisi, field dirender sebagai beberapa kartu. `fields` tetap
+       * berisi gabungan semua field agar validasi/submit tetap satu form.
+       */
+      groups?: SimFormGroup[]
       style?: Record<string, string | number>
     }
   | {
       type: 'table'
       title?: string
       description?: string
+      subtitle?: string
       dataset: string
       filters?: SimTableFilter[]
       createLabel?: string
+      headerAction?: SimAction
+      rowActionLabel?: string
+      rowActionVariant?: 'pill' | 'default'
+      rowActionIntent?: 'detail' | 'edit'
+      hideSearch?: boolean
       style?: Record<string, string | number>
     }
   | {
@@ -163,7 +248,53 @@ export type SimSection =
       items: { label: string; meta?: string }[]
       style?: Record<string, string | number>
     }
+  | {
+      type: 'cards'
+      title?: string
+      description?: string
+      columns?: number
+      items: SimCardItem[]
+      style?: Record<string, string | number>
+    }
+  | {
+      type: 'tabs'
+      title?: string
+      tabs: SimTab[]
+      style?: Record<string, string | number>
+    }
+  | {
+      type: 'transcript'
+      title?: string
+      description?: string
+      items: SimTranscriptLine[]
+      style?: Record<string, string | number>
+    }
   | { type: 'code'; title?: string; body: string; style?: Record<string, string | number> }
+
+export interface SimHero {
+  badge?: string
+  title?: string
+  subtitle?: string
+  action?: SimAction
+}
+
+export interface SimQuickRole {
+  role: string
+  title: string
+  badge: string
+  description: string
+  username?: string
+  icon?: 'shield' | 'document' | 'ribbon' | 'users'
+}
+
+export interface SimAuthConfig {
+  badge?: string
+  footerText?: string
+  footerNote?: string
+  quickRolesTitle?: string
+  quickRolesSubtitle?: string
+  quickRoles?: SimQuickRole[]
+}
 
 export interface SimPage {
   key: string
@@ -171,6 +302,8 @@ export interface SimPage {
   route: string
   subtitle?: string
   kind?: 'auth' | 'dashboard' | 'table' | 'custom'
+  hero?: SimHero
+  authConfig?: SimAuthConfig
   sections: SimSection[]
   /** Tema visual halaman (background, font, card, tombol, teks) */
   theme?: SimVisualTheme
@@ -179,12 +312,15 @@ export interface SimPage {
 export interface SimNavItem {
   page: string
   label: string
+  icon?: string
+  iconSvg?: string
 }
 
 export interface SimAppDefinition {
   name: string
   description?: string
   brand?: string
+  theme?: SimVisualTheme
   nav: SimNavItem[]
   pages: SimPage[]
   datasets: SimDataset[]

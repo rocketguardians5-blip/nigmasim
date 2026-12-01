@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_permission
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError
+from app.core.security import create_demo_token, verify_demo_token
 from app.db.session import get_db
+from app.models.capture import Screen
 from app.models.demo import DemoLink, DemoScenario
 from app.models.user import User
 from app.schemas.demo import (
@@ -27,7 +29,7 @@ from app.schemas.demo import (
     DemoScenarioUpdate,
     DemoAccessResult,
 )
-from app.services import demo as demo_service
+from app.services import capture as capture_service, demo as demo_service
 
 router = APIRouter(tags=["demo"])
 
@@ -217,6 +219,22 @@ def public_demo_info(
     return info
 
 
+def _require_public_demo_access(
+    db: Session,
+    token: str,
+    signed_demo_token: str | None,
+) -> DemoLink:
+    link = demo_service.get_demo_link_by_token(db, token)
+    if not demo_service.is_link_accessible(link):
+        raise NotFoundError("Demo link tidak ditemukan atau tidak aktif")
+    assert link is not None
+
+    if link.password_hash is not None:
+        if not verify_demo_token(signed_demo_token, token):
+            raise ForbiddenError("Token demo tidak valid. Verifikasi password terlebih dahulu.")
+    return link
+
+
 @router.post(
     "/public/demo/{token}/verify",
     response_model=DemoAccessResult,
@@ -233,9 +251,11 @@ def public_demo_verify(
     link = demo_service.get_demo_link_by_token(db, token)
     assert link is not None
     demo_service.record_demo_view(db, token)
+    db.commit()
     return DemoAccessResult(
         access_granted=True,
         token=link.token,
+        access_token=create_demo_token(link.token),
         name=link.name,
         description=link.description,
         screen_ids=link.screen_ids,
@@ -251,23 +271,31 @@ def public_demo_verify(
 def public_demo_screens(
     token: str,
     x_demo_token: str | None = Header(default=None, alias="X-Demo-Token"),
+    demo_token: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """Ambil daftar layar untuk demo publik.
-
-    Memerlukan header X-Demo-Token yang didapat setelah verifikasi password.
-    Untuk demo tanpa password, header boleh diabaikan.
-    """
-    link = demo_service.get_demo_link_by_token(db, token)
-    if link is None or not link.is_active:
-        raise NotFoundError("Demo link tidak ditemukan atau tidak aktif")
-
-    # Jika demo dilindungi password, wajib menyertakan X-Demo-Token valid.
-    if link.password_hash is not None:
-        if not x_demo_token or x_demo_token != f"demo:{token}":
-            raise ForbiddenError("Token demo tidak valid. Verifikasi password terlebih dahulu.")
-
+    """Ambil daftar layar untuk demo publik."""
+    _require_public_demo_access(db, token, x_demo_token or demo_token)
     screens = demo_service.get_demo_screens(db, token)
     if screens is None:
         raise NotFoundError("Demo link tidak ditemukan")
     return screens
+
+
+@router.get("/public/demo/{token}/screens/{screen_id}/screenshot")
+def public_demo_screen_screenshot(
+    token: str,
+    screen_id: int,
+    x_demo_token: str | None = Header(default=None, alias="X-Demo-Token"),
+    demo_token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Ambil screenshot yang sudah dimasking untuk layar dalam demo publik."""
+    link = _require_public_demo_access(db, token, x_demo_token or demo_token)
+    if screen_id not in (link.screen_ids or []):
+        raise NotFoundError("Layar tidak tersedia pada demo ini")
+    screen = db.get(Screen, screen_id)
+    if screen is None:
+        raise NotFoundError("Screen tidak ditemukan")
+    png_bytes = capture_service.render_masked_screenshot_bytes(db, screen)
+    return Response(content=png_bytes, media_type="image/png")

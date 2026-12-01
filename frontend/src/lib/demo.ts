@@ -2,7 +2,7 @@
  * Klien API untuk modul Demo Publik dan Skenario Demo (Phase 7).
  */
 
-import { request } from './api'
+import { API_BASE, request } from './api'
 
 export interface DemoLink {
   id: number
@@ -52,6 +52,7 @@ export interface DemoLinkPublic {
 export interface DemoAccessResult {
   access_granted: boolean
   token: string
+  access_token?: string | null
   name: string
   description: string | null
   screen_ids: number[]
@@ -133,10 +134,14 @@ export const demoApi = {
     }),
   getDemoScreens: (token: string, demoToken?: string) => {
     const headers: Record<string, string> = {}
-    if (demoToken) headers['X-Demo-Token'] = `demo:${token}`
+    if (demoToken) headers['X-Demo-Token'] = demoToken
     return request<any[]>(
       `/public/demo/${token}/screens`,
       { method: 'GET', headers },
     )
+  },
+  screenshotUrl: (token: string, screenId: number, demoToken?: string) => {
+    const base = `${API_BASE}/public/demo/${encodeURIComponent(token)}/screens/${screenId}/screenshot`
+    return demoToken ? `${base}?demo_token=${encodeURIComponent(demoToken)}` : base
   },
 }

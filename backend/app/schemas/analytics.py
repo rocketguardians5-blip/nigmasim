@@ -33,5 +33,6 @@ class PathStat(BaseModel):
 
 class VisitorStatsSummary(BaseModel):
     total_visits: int
+    unique_visitors: int = 0
     visits_by_path: list[PathStat]
     recent_visits: list[VisitorStatOut]

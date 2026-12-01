@@ -7,7 +7,6 @@ import { DashboardPage } from './pages/Dashboard'
 import { ApplicationsPage } from './pages/Applications'
 import { ApplicationDetailPage } from './pages/ApplicationDetail'
 import { UsersPage } from './pages/Users'
-import { PlaceholderPage } from './pages/Placeholder'
 import { CaptureStudioPage } from './pages/CaptureStudio'
 import { ScreenRepositoryPage } from './pages/ScreenRepository'
 import { UIReconstructionPage } from './pages/UIReconstruction'
@@ -19,6 +18,7 @@ import { DocumentationGeneratorPage } from './pages/DocumentationGenerator'
 import { DemoManagementPage } from './pages/DemoManagement'
 import { AnalyticsPage } from './pages/AnalyticsPage'
 import { PublicDemoPage } from './pages/PublicDemo'
+import { SettingsPage } from './pages/Settings'
 import { usePageVisit } from './hooks/usePageVisit'
 import { Spinner } from './components/ui'
 
@@ -39,11 +39,6 @@ function RequireAuth({ children }: { children: ReactElement }) {
   }
 
   return children
-}
-
-function PlaceholderRoute() {
-  const location = useLocation()
-  return <PlaceholderPage path={location.pathname} />
 }
 
 export function App() {
@@ -99,7 +94,7 @@ export function App() {
         <Route path="/documentation" element={<DocumentationGeneratorPage />} />
         <Route path="/demos" element={<DemoManagementPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
-        <Route path="/settings" element={<PlaceholderRoute />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

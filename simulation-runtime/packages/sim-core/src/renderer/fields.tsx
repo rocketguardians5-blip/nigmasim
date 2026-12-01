@@ -50,7 +50,7 @@ function prepareSvg(svg: string): string {
 }
 
 /** Render SVG icon secara aman dari data URI tanpa dangerouslySetInnerHTML */
-function SafeIcon({ svgString, className }: { svgString?: string; className?: string }) {
+export function SafeIcon({ svgString, className }: { svgString?: string; className?: string }) {
   if (!svgString) return null
   const prepared = prepareSvg(svgString)
   if (!prepared) return null

@@ -227,6 +227,44 @@ def absolute_path(relative: str) -> Path:
     return candidate
 
 
+def render_masked_screenshot_bytes(db: Session, screen: Screen) -> bytes:
+    import io
+
+    from PIL import Image, ImageDraw
+
+    path = absolute_path(screen.screenshot_path)
+    if not path.exists():
+        raise NotFoundError("File screenshot tidak ditemukan di storage")
+
+    boxes = [
+        e.bounding_box
+        for e in db.scalars(select(ScreenElement).where(ScreenElement.screen_id == screen.id))
+        if e.mask and e.bounding_box
+    ]
+
+    image = Image.open(path).convert("RGB")
+    if boxes:
+        draw = ImageDraw.Draw(image)
+        for box in boxes:
+            x, y = int(box.get("x", 0)), int(box.get("y", 0))
+            w, h = int(box.get("w", 0)), int(box.get("h", 0))
+            if w <= 0 or h <= 0:
+                continue
+            draw.rectangle(
+                [
+                    max(0, x - 2),
+                    max(0, y - 2),
+                    min(image.width, x + w + 2),
+                    min(image.height, y + h + 2),
+                ],
+                fill=(17, 24, 39),
+            )
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def record_capture(
     db: Session,
     session: CaptureSession,

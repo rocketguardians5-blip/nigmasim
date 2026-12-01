@@ -18,7 +18,7 @@ from app.core.errors import ConflictError, NotFoundError
 from app.db.session import get_db
 from app.models.simulation import Simulation, SimulationDataset, SimulationScreen
 from app.models.user import User
-from app.services import audit, simulation as simulation_service, simulation_generator
+from app.services import audit, simulation as simulation_service, simulation_generator, runtime_manager
 
 router = APIRouter(prefix="/simulation", tags=["simulation"])
 
@@ -122,6 +122,22 @@ def get_project_runtime(
     if meta is None:
         return {"exists": False}
     return {"exists": True, **meta}
+
+
+@router.get("/runtime/status")
+def get_runtime_status(
+    _: User = Depends(require_permission("simulation:read")),
+) -> dict[str, Any]:
+    """Cek status server simulation-runtime (port 5180)."""
+    return runtime_manager.get_runtime_status()
+
+
+@router.post("/runtime/ensure")
+def ensure_runtime_running(
+    _: User = Depends(require_permission("simulation:read")),
+) -> dict[str, Any]:
+    """Pastikan server simulation-runtime menyala di port 5180."""
+    return runtime_manager.ensure_runtime_running()
 
 
 @router.get("/{simulation_id}")

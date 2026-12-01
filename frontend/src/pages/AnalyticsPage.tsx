@@ -80,9 +80,9 @@ export function AnalyticsPage() {
         <Card title="Pengunjung Unik (per IP)">
           <div className="flex items-end gap-2">
             <span className="text-3xl font-bold text-slate-900">
-              {stats?.recent_visits.length ?? 0}
+              {stats?.unique_visitors ?? 0}
             </span>
-            <span className="text-xs text-slate-500">aktivitas terbaru</span>
+            <span className="text-xs text-slate-500">pengunjung unik</span>
           </div>
           <div className="mt-3 flex items-center gap-1 text-xs text-slate-500">
             <IconUsers size={12} /> Berdasarkan IP pengunjung

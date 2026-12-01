@@ -711,40 +711,14 @@ def get_screenshot(
     if screen is None:
         raise NotFoundError("Screen tidak ditemukan")
 
-    path = capture_service.absolute_path(screen.screenshot_path)
-    if not path.exists():
-        raise NotFoundError("File screenshot tidak ditemukan di storage")
-
     if not masked:
+        path = capture_service.absolute_path(screen.screenshot_path)
+        if not path.exists():
+            raise NotFoundError("File screenshot tidak ditemukan di storage")
         return FileResponse(path, media_type="image/png", filename=path.name)
 
-    from PIL import Image
-
-    boxes = [
-        e.bounding_box
-        for e in db.scalars(select(ScreenElement).where(ScreenElement.screen_id == screen.id))
-        if e.mask and e.bounding_box
-    ]
-
-    image = Image.open(path).convert("RGB")
-    if boxes:
-        from PIL import ImageDraw
-
-        draw = ImageDraw.Draw(image)
-        for box in boxes:
-            x, y = int(box.get("x", 0)), int(box.get("y", 0))
-            w, h = int(box.get("w", 0)), int(box.get("h", 0))
-            if w <= 0 or h <= 0:
-                continue
-            draw.rectangle(
-                [max(0, x - 2), max(0, y - 2), min(image.width, x + w + 2), min(image.height, y + h + 2)],
-                fill=(17, 24, 39),
-            )
-
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    buffer.seek(0)
-    return Response(content=buffer.getvalue(), media_type="image/png")
+    png_bytes = capture_service.render_masked_screenshot_bytes(db, screen)
+    return Response(content=png_bytes, media_type="image/png")
 
 
 # ---------------------------------------------------------------- Elements

@@ -307,11 +307,86 @@ export function ScreenRepositoryPage() {
     [screens, active],
   )
 
+  function exportCSV() {
+    if (screens.length === 0) return
+    const selectedProject = projects.find((p) => p.id === projectId)
+    const projectName = selectedProject?.name ?? `project-${projectId}`
+
+    const headers = ['ID', 'Screen Key', 'Judul', 'Versi', 'Status Review', 'Modul', 'URL Sumber', 'Waktu Capture']
+    const rows = screens.map((s) => [
+      s.id,
+      `"${(s.screen_key || '').replace(/"/g, '""')}"`,
+      `"${(s.title || '').replace(/"/g, '""')}"`,
+      s.capture_version,
+      s.review_status,
+      `"${(s.category || '').replace(/"/g, '""')}"`,
+      `"${(s.source_url || '').replace(/"/g, '""')}"`,
+      s.captured_at,
+    ])
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `screens-${projectName}-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice(`Ekspor CSV berhasil (${screens.length} layar).`)
+  }
+
+  function exportJSON() {
+    if (screens.length === 0) return
+    const selectedProject = projects.find((p) => p.id === projectId)
+    const projectName = selectedProject?.name ?? `project-${projectId}`
+
+    const data = {
+      project_id: projectId,
+      project_name: projectName,
+      exported_at: new Date().toISOString(),
+      total_screens: screens.length,
+      screens: screens,
+    }
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `screens-${projectName}-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice(`Ekspor JSON berhasil (${screens.length} layar).`)
+  }
+
   return (
     <div>
       <PageHeader
         title="Screen Repository"
         description="Semua layar yang tertangkap, dikelompokkan per modul, beserta versioning dan masking data sensitif."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={exportCSV}
+              disabled={screens.length === 0}
+              title="Unduh daftar layar format CSV"
+            >
+              Ekspor CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={exportJSON}
+              disabled={screens.length === 0}
+              title="Unduh metadata layar format JSON"
+            >
+              Ekspor JSON
+            </Button>
+          </div>
+        }
       />
 
       {notice && (

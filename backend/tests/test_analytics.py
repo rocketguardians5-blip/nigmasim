@@ -51,6 +51,8 @@ def test_stats_returns_summary(client: TestClient, auth_headers: dict[str, str])
     assert paths.get(path_x) == 2
     assert paths.get(path_y) == 1
     assert stats["total_visits"] >= 3
+    assert isinstance(stats["unique_visitors"], int)
+    assert stats["unique_visitors"] >= 1
 
 
 def test_stats_limit(client: TestClient, auth_headers: dict[str, str]) -> None:

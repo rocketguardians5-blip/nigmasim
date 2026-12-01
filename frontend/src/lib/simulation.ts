@@ -139,6 +139,10 @@ export const simulationApi = {
     api.post<GenerateSimulationResult>(`/simulation/project/${projectId}/generate`, body),
   runtime: (projectId: number) =>
     api.get<ProjectRuntimeInfo>(`/simulation/project/${projectId}/runtime`),
+  runtimeStatus: () =>
+    api.get<{ running: boolean; port: number; url: string }>('/simulation/runtime/status'),
+  ensureRuntime: () =>
+    api.post<{ status: string; port: number; url: string }>('/simulation/runtime/ensure'),
   build: (
     projectId: number,
     body: {

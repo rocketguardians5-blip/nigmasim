@@ -34,6 +34,8 @@ export function SimulationBuilderPage() {
   const [generateResult, setGenerateResult] = useState<GenerateSimulationResult | null>(null)
   const [runtimeInfo, setRuntimeInfo] = useState<ProjectRuntimeInfo | null>(null)
   const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false)
+  const [runtimeOnline, setRuntimeOnline] = useState<boolean | null>(null)
+  const [startingRuntime, setStartingRuntime] = useState(false)
 
   // Load applications on mount
   useEffect(() => {
@@ -84,6 +86,64 @@ export function SimulationBuilderPage() {
   useEffect(() => {
     void loadRuntimeInfo()
   }, [loadRuntimeInfo])
+
+  // Check runtime port 5180 status
+  const checkRuntimeStatus = useCallback(async () => {
+    try {
+      const res = await simulationApi.runtimeStatus()
+      setRuntimeOnline(res.running)
+    } catch {
+      setRuntimeOnline(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void checkRuntimeStatus()
+  }, [checkRuntimeStatus])
+
+  const handleOpenRuntime = async () => {
+    if (!runtimeUrl) return
+    setStartingRuntime(true)
+    setError(null)
+
+    // Buka tab baru di awal agar tidak diblokir popup blocker browser
+    const targetTab = window.open('about:blank', '_blank')
+    if (targetTab) {
+      try {
+        targetTab.document.write(
+          '<!DOCTYPE html><html><head><title>Memuat NigmaSim Runtime</title>' +
+          '<style>body{font-family:system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:#f8fafc;color:#334155;}' +
+          '.box{text-align:center;background:#ffffff;padding:32px 40px;border-radius:12px;border:1px solid #e2e8f0;box-shadow:0 10px 15px -3px rgba(0,0,0,0.05);}' +
+          'h2{font-size:18px;font-weight:600;margin:0 0 8px 0;color:#0f172a;}' +
+          'p{font-size:13px;color:#64748b;margin:0;}' +
+          '.spin{display:inline-block;width:24px;height:24px;border:3px solid #e2e8f0;border-top-color:#4268ff;border-radius:50%;animation:sp 0.8s linear infinite;margin-bottom:16px;}' +
+          '@keyframes sp{to{transform:rotate(360deg)}}' +
+          '</style></head><body>' +
+          '<div class="box"><div class="spin"></div><h2>Menghubungkan ke Simulation Runtime</h2>' +
+          '<p>Memastikan server port 5180 aktif...</p></div></body></html>'
+        )
+      } catch {
+        // Cross-origin write warning guard
+      }
+    }
+
+    try {
+      await simulationApi.ensureRuntime()
+      setRuntimeOnline(true)
+      if (targetTab && !targetTab.closed) {
+        targetTab.location.href = runtimeUrl
+      } else {
+        window.open(runtimeUrl, '_blank')
+      }
+    } catch (err) {
+      if (targetTab && !targetTab.closed) {
+        targetTab.close()
+      }
+      setError(err instanceof ApiError ? err.message : 'Gagal menyalakan simulation-runtime di port 5180')
+    } finally {
+      setStartingRuntime(false)
+    }
+  }
 
   // Handle generate button click
   const handleGenerateClick = () => {
@@ -152,14 +212,24 @@ export function SimulationBuilderPage() {
         description="Bangun aplikasi React hidup dari rekonstruksi yang disetujui. Output ditulis ke simulation-runtime."
         actions={
           runtimeUrl && (
-            <a
-              href={runtimeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-9 items-center rounded bg-[#4268ff] px-4 text-sm font-medium text-white transition-colors hover:bg-[#3257e6] active:bg-[#2c4fd1]"
-            >
-              Buka di Runtime
-            </a>
+            <div className="flex items-center gap-2.5">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    runtimeOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'
+                  }`}
+                />
+                <span>{runtimeOnline ? 'Runtime Online' : 'Runtime Standby'}</span>
+              </div>
+              <Button
+                variant="primary"
+                onClick={() => void handleOpenRuntime()}
+                loading={startingRuntime}
+                className="!bg-[#4268ff] hover:!bg-[#3257e6] active:!bg-[#2c4fd1]"
+              >
+                {startingRuntime ? 'Menyalakan Runtime...' : 'Buka di Runtime'}
+              </Button>
+            </div>
           )
         }
       />
@@ -429,7 +499,14 @@ export function SimulationBuilderPage() {
           <Alert tone="success" title="Simulasi runtime sudah ada">
             <p className="text-xs">
               Project ini sudah memiliki simulasi runtime (<strong>{runtimeInfo.slug}</strong>).
-              Klik 'Bangun ulang' untuk memperbarui, atau buka langsung di runtime.
+              Klik 'Bangun ulang' untuk memperbarui, atau{' '}
+              <button
+                type="button"
+                onClick={() => void handleOpenRuntime()}
+                className="font-semibold underline text-emerald-800 hover:text-emerald-900 inline-block cursor-pointer"
+              >
+                buka langsung di runtime
+              </button>.
             </p>
           </Alert>
 
