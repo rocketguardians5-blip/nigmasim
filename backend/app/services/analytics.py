@@ -37,6 +37,14 @@ def record_visit(
 def get_stats(db: Session, *, limit: int = 50) -> VisitorStatsSummary:
     """Ambil ringkasan statistik pengunjung."""
     total = db.scalar(select(func.count()).select_from(VisitorStat)) or 0
+    unique_visitors = (
+        db.scalar(
+            select(func.count(func.distinct(VisitorStat.ip_address))).where(
+                VisitorStat.ip_address.is_not(None)
+            )
+        )
+        or 0
+    )
 
     # Kunjungan per path.
     rows = db.execute(
@@ -56,6 +64,7 @@ def get_stats(db: Session, *, limit: int = 50) -> VisitorStatsSummary:
 
     return VisitorStatsSummary(
         total_visits=total,
+        unique_visitors=unique_visitors,
         visits_by_path=visits_by_path,
         recent_visits=recent_visits,
     )

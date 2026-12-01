@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { cn } from '../components/ui'
+import { ApiError, authApi } from '../lib/api'
+import { Alert, Button, Field, Modal, cn } from '../components/ui'
 import {
   IconApps,
   IconBook,
@@ -13,6 +14,7 @@ import {
   IconGlobe,
   IconImages,
   IconLayers,
+  IconLock,
   IconLogout,
   IconChevronLeft,
   IconMenu,
@@ -43,7 +45,7 @@ const NAV: NavItem[] = [
   { to: '/demos', label: 'Published Demos', icon: IconGlobe },
   { to: '/analytics', label: 'Analytics', icon: IconChart },
   { to: '/users', label: 'User Management', icon: IconUsers },
-  { to: '/settings', label: 'Settings', icon: IconSettings, soon: true },
+  { to: '/settings', label: 'Settings', icon: IconSettings },
 ]
 
 export function AdminLayout() {
@@ -54,6 +56,14 @@ export function AdminLayout() {
     () => localStorage.getItem('nigmasim.sidebar.collapsed') === '1',
   )
 
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState<string | null>(null)
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null)
+  const [savingPassword, setSavingPassword] = useState(false)
+
   useEffect(() => {
     localStorage.setItem('nigmasim.sidebar.collapsed', collapsed ? '1' : '0')
   }, [collapsed])
@@ -61,6 +71,45 @@ export function AdminLayout() {
   async function handleLogout() {
     await logout()
     navigate('/login', { replace: true })
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault()
+    setPasswordError(null)
+    setPasswordSuccess(null)
+
+    if (newPassword.length < 8) {
+      setPasswordError('Password baru minimal 8 karakter')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Konfirmasi password baru tidak cocok')
+      return
+    }
+    if (currentPassword === newPassword) {
+      setPasswordError('Password baru tidak boleh sama dengan password saat ini')
+      return
+    }
+
+    setSavingPassword(true)
+    try {
+      await authApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      })
+      setPasswordSuccess('Password berhasil diubah!')
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setTimeout(() => {
+        setPasswordModalOpen(false)
+        setPasswordSuccess(null)
+      }, 1500)
+    } catch (err) {
+      setPasswordError(err instanceof ApiError ? err.message : 'Gagal mengubah password')
+    } finally {
+      setSavingPassword(false)
+    }
   }
 
   const renderSidebar = (isCollapsed: boolean, canCollapse: boolean) => (
@@ -173,6 +222,26 @@ export function AdminLayout() {
         </div>
         <button
           type="button"
+          onClick={() => {
+            setPasswordModalOpen(true)
+            setPasswordError(null)
+            setPasswordSuccess(null)
+            setCurrentPassword('')
+            setNewPassword('')
+            setConfirmPassword('')
+          }}
+          title={isCollapsed ? 'Ganti Password' : undefined}
+          aria-label="Ganti Password"
+          className={cn(
+            'flex w-full items-center rounded text-left text-[13px] text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-slate-200',
+            isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-2.5 py-2',
+          )}
+        >
+          <IconLock size={16} className="shrink-0 text-slate-500" />
+          {!isCollapsed && 'Ganti Password'}
+        </button>
+        <button
+          type="button"
           onClick={handleLogout}
           title={isCollapsed ? 'Keluar' : undefined}
           aria-label="Keluar"
@@ -225,7 +294,7 @@ export function AdminLayout() {
             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
             Development
           </span>
-          <span className="ml-auto text-[11px] text-slate-400">NigmaSim v0.1.0 · Phase 1</span>
+          <span className="ml-auto text-[11px] text-slate-400">NigmaSim v0.1.0</span>
         </header>
 
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-6 lg:px-6">
@@ -234,6 +303,61 @@ export function AdminLayout() {
           </div>
         </main>
       </div>
+
+      <Modal
+        open={passwordModalOpen}
+        title="Ganti Password"
+        description="Perbarui kata sandi akun Anda secara mandiri."
+        onClose={() => setPasswordModalOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPasswordModalOpen(false)}>
+              Batal
+            </Button>
+            <Button onClick={handleChangePassword} loading={savingPassword}>
+              Simpan Password
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={handleChangePassword} className="space-y-3.5">
+          {passwordError && <Alert tone="danger">{passwordError}</Alert>}
+          {passwordSuccess && <Alert tone="success">{passwordSuccess}</Alert>}
+
+          <Field label="Password saat ini" required>
+            <input
+              type="password"
+              className="input"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Masukkan password lama"
+              required
+            />
+          </Field>
+
+          <Field label="Password baru" required hint="Minimal 8 karakter">
+            <input
+              type="password"
+              className="input"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+              required
+            />
+          </Field>
+
+          <Field label="Konfirmasi password baru" required>
+            <input
+              type="password"
+              className="input"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Ulangi password baru"
+              required
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   )
 }

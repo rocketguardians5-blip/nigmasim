@@ -29,6 +29,7 @@ export interface PathStat {
 
 export interface VisitorStatsSummary {
   total_visits: number
+  unique_visitors: number
   visits_by_path: PathStat[]
   recent_visits: VisitorStatOut[]
 }

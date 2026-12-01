@@ -312,6 +312,7 @@ def _collect_elements(draft: Reconstruction) -> tuple[list[dict[str, Any]], set[
             {
                 "type": component.component_type,
                 "label": label,
+                "raw_label": component.label or "",
                 "region": component.region or "main",
                 "props": props,
                 "source": component.source or "ai-vision",
@@ -336,6 +337,7 @@ def _collect_elements(draft: Reconstruction) -> tuple[list[dict[str, Any]], set[
                 {
                     "type": item.get("type") or "text",
                     "label": label,
+                    "raw_label": label,
                     "region": "main",
                     "props": {},
                     "source": "layout",
@@ -410,6 +412,251 @@ def _find_table(elements: list[dict[str, Any]]) -> dict[str, Any] | None:
             if isinstance(headers, list) and headers:
                 return element
     return None
+
+
+def _to_percent_box(box: Any, viewport: dict[str, Any] | None = None) -> dict[str, float] | None:
+    """Normalisasi box menjadi persen (0-100)."""
+    if not isinstance(box, dict):
+        return None
+    try:
+        values = {key: float(box.get(key, 0)) for key in ("x", "y", "w", "h")}
+    except (TypeError, ValueError):
+        return None
+    if values["w"] <= 0 or values["h"] <= 0:
+        return None
+    if viewport and max(values.values()) > 100:
+        width = float(viewport.get("w") or viewport.get("width") or 0)
+        height = float(viewport.get("h") or viewport.get("height") or 0)
+        if width > 0 and height > 0:
+            values = {
+                "x": values["x"] / width * 100,
+                "y": values["y"] / height * 100,
+                "w": values["w"] / width * 100,
+                "h": values["h"] / height * 100,
+            }
+    return values
+
+
+def _element_box(element: dict[str, Any], screen: Screen | None = None) -> dict[str, float] | None:
+    props = element.get("props") or {}
+    viewport = None
+    if screen and isinstance(screen.structure, dict):
+        visual = screen.structure.get("visual")
+        if isinstance(visual, dict):
+            viewport = visual.get("viewport")
+    box = props.get("box")
+    if not isinstance(box, dict):
+        dom = props.get("dom") if isinstance(props.get("dom"), dict) else {}
+        box = dom.get("box")
+    return _to_percent_box(box, viewport)
+
+
+def _visual_text_nodes(screen: Screen | None) -> list[dict[str, Any]]:
+    if not screen or not isinstance(screen.structure, dict):
+        return []
+    visual = screen.structure.get("visual")
+    if not isinstance(visual, dict):
+        return []
+    viewport = visual.get("viewport") if isinstance(visual.get("viewport"), dict) else None
+    result: list[dict[str, Any]] = []
+    for node in visual.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        text = (node.get("text") or "").strip()
+        if not text:
+            continue
+        box = _to_percent_box(node.get("box"), viewport)
+        if not box:
+            continue
+        result.append(
+            {
+                "text": text,
+                "tag": (node.get("tag") or "").lower(),
+                "style": node.get("style") if isinstance(node.get("style"), dict) else {},
+                "box": box,
+                "id": node.get("id"),
+            }
+        )
+    return result
+
+
+def _detect_tab_labels(elements: list[dict[str, Any]], screen: Screen | None = None) -> list[str]:
+    """Deteksi label tab dari komponen AI atau teks DOM yang diawali 'Tab'."""
+    labels: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: str | None) -> None:
+        if not raw:
+            return
+        lowered = _normalize(raw)
+        if not lowered.startswith("tab "):
+            return
+        label = _clean_label(raw)
+        marker = _normalize(label)
+        if not label or marker in seen:
+            return
+        seen.add(marker)
+        labels.append(label)
+
+    for element in elements:
+        add(str(element.get("raw_label") or ""))
+        add(str(element.get("label") or ""))
+
+    for node in _visual_text_nodes(screen):
+        add(node["text"])
+
+    return labels if len(labels) >= 2 else []
+
+
+def _detect_section_anchors(
+    elements: list[dict[str, Any]],
+    screen: Screen | None,
+    page_title: str,
+) -> list[dict[str, Any]]:
+    """Temukan judul kartu/section dari heading, form, dan teks DOM.
+
+    Anchor dipakai untuk mengelompokkan field/aksi ke kartu yang sama, sehingga
+    form multi-kartu tidak lagi diratakan menjadi satu daftar field.
+    """
+    title_norm = _normalize(page_title)
+    excluded = {
+        "container",
+        "meeting notes",
+        "acoustic studio",
+        "navigasi utama",
+        "executive overview",
+        "repository",
+        "sesi baru",
+        "system preferences & users",
+        "hardware console",
+        "file importer",
+    }
+    anchors: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(raw: str | None, box: dict[str, float] | None, source: str) -> None:
+        if not raw or not box:
+            return
+        label = _clean_label(raw)
+        marker = _normalize(label)
+        if not label or len(label) < 3 or len(label) > 90:
+            return
+        if marker in excluded or marker in seen or marker == title_norm:
+            return
+        if any(marker.startswith(prefix) for prefix in ("menu ", "tab ", "tombol ", "field ", "pilih ", "dropdown ")):
+            return
+        if marker.endswith(":") or marker.endswith("*"):
+            return
+        if box["y"] < 5:
+            return
+        seen.add(marker)
+        anchors.append({"title": label, "y": box["y"], "source": source})
+
+    for element in elements:
+        if _group_for(element.get("type", "")) != "heading":
+            continue
+        raw = str(element.get("raw_label") or element.get("label") or "")
+        if not _normalize(raw).startswith("judul "):
+            continue
+        add(raw, _element_box(element, screen), "ai-heading")
+
+    if screen and isinstance(screen.structure, dict):
+        for form in screen.structure.get("forms") or []:
+            if isinstance(form, dict):
+                add(form.get("label"), _to_percent_box(form.get("box"), (screen.structure.get("visual") or {}).get("viewport")), "form")
+        for heading in screen.structure.get("headings") or []:
+            if isinstance(heading, dict) and int(heading.get("level") or 0) >= 2:
+                add(heading.get("label"), _to_percent_box(heading.get("box"), (screen.structure.get("visual") or {}).get("viewport")), "dom-heading")
+
+    for node in _visual_text_nodes(screen):
+        style = node["style"]
+        font_size = _parse_px(style.get("fontSize"))
+        weight = _parse_weight(style.get("fontWeight"))
+        if font_size >= 13 and weight >= 700:
+            add(node["text"], node["box"], "visual")
+
+    anchors.sort(key=lambda item: (item["y"], item["title"]))
+    return anchors[:14]
+
+
+def _build_form_groups(
+    field_elements: list[dict[str, Any]],
+    action_elements: list[dict[str, Any]],
+    anchors: list[dict[str, Any]],
+    screen: Screen | None,
+    used_keys: set[str],
+) -> list[dict[str, Any]]:
+    """Kelompokkan field + aksi berdasarkan anchor kartu terdekat di atasnya."""
+    if len(anchors) < 2:
+        return []
+
+    grouped: dict[int, dict[str, Any]] = {}
+
+    def bucket(index: int) -> dict[str, Any]:
+        if index not in grouped:
+            anchor = anchors[index]
+            grouped[index] = {
+                "key": _key_from_label(anchor["title"], f"grup_{index + 1}"),
+                "title": anchor["title"],
+                "fields": [],
+                "actions": [],
+            }
+        return grouped[index]
+
+    for element in field_elements:
+        box = _element_box(element, screen)
+        y = box["y"] if box else anchors[0]["y"]
+        index = 0
+        for candidate, anchor in enumerate(anchors):
+            if anchor["y"] <= y + 1.5:
+                index = candidate
+        field = _build_field(element, used_keys, screen=screen)
+        if field:
+            if field.get("type") == "password" and _detect_password_toggle(element, screen, field_elements):
+                field["toggleVisibility"] = True
+            bucket(index)["fields"].append(field)
+
+    for element in action_elements:
+        box = _element_box(element, screen)
+        if not box or box["y"] < anchors[0]["y"] - 2:
+            continue
+        index = 0
+        for candidate, anchor in enumerate(anchors):
+            if anchor["y"] <= box["y"] + 1.5:
+                index = candidate
+        action = _action_from_element(element)
+        label = _normalize(action["label"])
+        if any(word in label for word in ("hapus", "reset", "batal")):
+            action["variant"] = "danger"
+        elif any(word in label for word in ("tambah", "simpan", "baru")):
+            action["variant"] = "primary"
+        bucket(index)["actions"].append(action)
+
+    groups = [group for _, group in sorted(grouped.items()) if group["fields"] or group["actions"]]
+    return groups if len(groups) >= 2 else []
+
+
+def _is_transcript_element(element: dict[str, Any]) -> bool:
+    props = element.get("props") or {}
+    dom = props.get("dom") if isinstance(props.get("dom"), dict) else {}
+    placeholder = _normalize(str(dom.get("placeholder") or props.get("placeholder") or ""))
+    return (element.get("type") or "").lower() == "textarea" and "percakapan" in placeholder
+
+
+def _build_transcript_section(field_elements: list[dict[str, Any]]) -> dict[str, Any] | None:
+    lines = [
+        {"text": str(element.get("label") or "").strip()}
+        for element in field_elements
+        if str(element.get("label") or "").strip()
+    ]
+    if len(lines) < 2:
+        return None
+    return {
+        "type": "transcript",
+        "title": "Transkripsi Berurutan",
+        "description": "Segmen transkrip dari rekonstruksi. Klik teks untuk menguji interaksi.",
+        "items": lines,
+    }
 
 
 def _find_submit(elements: list[dict[str, Any]], words: tuple[str, ...]) -> dict[str, Any] | None:
@@ -860,18 +1107,47 @@ def _prefill_from_assumptions(
     return values or None
 
 
-def _action_from_element(element: dict[str, Any]) -> dict[str, Any]:
+def _action_from_element(
+    element: dict[str, Any],
+    table_dataset: str | None = None,
+) -> dict[str, Any]:
     label = element["label"]
+    lowered = _normalize(label)
+
+    intent_data = element.get("intent") if isinstance(element.get("intent"), dict) else {}
+    action_type = intent_data.get("action_type")
+
+    # Inferensi intent otomatis bila belum diberikan AI Vision
+    if not action_type or action_type == "action":
+        if any(w in lowered for w in ("tambah", "buat", "inisialisasi", "new", "add", "create", "baru")):
+            action_type = "create"
+        elif any(w in lowered for w in ("buka", "studio", "detail", "lihat", "inspect", "view", "preview", "kelola")):
+            action_type = "detail"
+        elif any(w in lowered for w in ("unduh", "export", "download", "cetak", "print", "csv", "pdf", "excel")):
+            action_type = "export"
+        elif any(w in lowered for w in ("arsip", "riwayat", "kembali", "back", "menu", "dashboard", "settings", "pengaturan", "daftar", "seluruh")):
+            action_type = "navigate"
+        else:
+            action_type = "toast"
+
     action: dict[str, Any] = {
         "label": label,
         "variant": "secondary",
-        "toast": f"Aksi simulasi: {label}.",
+        "intent": action_type,
     }
-    lowered = _normalize(label)
-    if any(word in lowered for word in ("hapus", "delete", "reset", "bersihkan")):
-        action["variant"] = "danger"
-    elif any(word in lowered for word in ("simpan", "kirim", "send", "masuk", "login", "tambah", "buat", "import")):
+
+    if action_type == "create":
         action["variant"] = "primary"
+        if table_dataset:
+            action["targetDataset"] = table_dataset
+    elif any(word in lowered for word in ("hapus", "delete", "reset", "bersihkan")):
+        action["variant"] = "danger"
+    elif any(word in lowered for word in ("simpan", "kirim", "send", "masuk", "login")):
+        action["variant"] = "primary"
+
+    if action_type == "toast" or not action.get("navigateTo"):
+        action["toast"] = f"Aksi simulasi: {label}."
+
     return action
 
 
@@ -1123,15 +1399,58 @@ def _build_page(
             datasets.append(dataset)
             sections.append(table_section)
 
-        create_element = _find_submit(elements, ("tambah", "baru", "add", "create"))
+        # 1. Ekstrak kartu metrik/statistik bila ada di layar yang sama
+        card_elements = [el for el in elements if _group_for(el["type"]) == "card"]
+        if card_elements:
+            stat_items = []
+            for card in card_elements:
+                c_label = _clean_label(card.get("label") or "Metrik")
+                stat_items.append({
+                    "label": c_label.upper(),
+                    "value": str((card.get("props") or {}).get("value") or "0"),
+                    "hint": str((card.get("props") or {}).get("hint") or "")
+                })
+            if stat_items:
+                sections.insert(0, {"type": "stats", "items": stat_items})
+
+        create_element = _find_submit(elements, ("tambah", "baru", "add", "create", "inisialisasi", "new"))
         actions = []
         for element in action_elements:
             if create_element and element["label"] == create_element["label"]:
                 continue
-            actions.append(_action_from_element(element))
+            actions.append(_action_from_element(element, table_dataset=dataset["key"] if dataset else None))
         actions = _dedupe_actions(actions)
-        if actions:
-            sections.append({"type": "actions", "title": "Aksi halaman", "items": actions})
+
+        # 2. Hubungkan headerAction dan rowAction pada tabel
+        if table_section:
+            header_act = next(
+                (a for a in actions if any(w in _normalize(a["label"]) for w in ("arsip", "lihat", "semua", "view", "all"))),
+                None
+            )
+            if header_act:
+                table_section["headerAction"] = header_act
+
+            row_act = next(
+                (a for a in actions if a.get("intent") == "detail" or any(w in _normalize(a["label"]) for w in ("buka", "studio", "detail", "inspect", "view"))),
+                None
+            )
+            if row_act:
+                table_section["rowActionLabel"] = row_act["label"]
+                table_section["rowActionIntent"] = "detail"
+
+        # Sisakan aksi lain yang bukan header/row action ke section actions
+        remaining_actions = [
+            a for a in actions
+            if (not table_section or (a != table_section.get("headerAction") and a.get("label") != table_section.get("rowActionLabel")))
+        ]
+        if remaining_actions:
+            sections.append({"type": "actions", "title": "Aksi halaman", "items": remaining_actions})
+
+        hero_action = None
+        if create_element:
+            hero_action = _action_from_element(create_element, table_dataset=dataset["key"] if dataset else None)
+            hero_action["intent"] = "create"
+            hero_action["variant"] = "primary"
 
         page_dict = {
             "key": page_key,
@@ -1141,6 +1460,13 @@ def _build_page(
             "kind": "table",
             "sections": sections,
         }
+        if hero_action or route == "/":
+            page_dict["hero"] = {
+                "badge": "EXECUTIVE OVERVIEW" if route == "/" else "OVERVIEW",
+                "title": title,
+                "subtitle": subtitle,
+                "action": hero_action,
+            }
         if theme:
             page_dict["theme"] = theme
 
@@ -1150,24 +1476,44 @@ def _build_page(
             None,
         )
 
-    submit = None
+    # Transkrip rekaman sering terekstrak sebagai banyak textarea berulang.
+    # Keluarkan dari form agar tidak menjadi field yang tidak masuk akal.
+    transcript_elements = [element for element in main_field_elements if _is_transcript_element(element)]
+    if len(transcript_elements) >= 2:
+        main_field_elements = [element for element in main_field_elements if not _is_transcript_element(element)]
+
+    submit = _find_submit(elements, ("send", "kirim", "simpan", "submit", "jalankan", "cari"))
     if main_field_elements:
         used_keys = set()
-        fields = []
-        for element in main_field_elements:
-            field = _build_field(element, used_keys, screen=screen)
-            if field:
-                fields.append(field)
-        submit = _find_submit(elements, ("send", "kirim", "simpan", "submit", "jalankan", "cari"))
+        anchors = _detect_section_anchors(elements, screen, title)
+        group_actions = [
+            element
+            for element in action_elements
+            if not (submit and element["label"] == submit["label"])
+        ]
+        groups = _build_form_groups(main_field_elements, group_actions, anchors, screen, used_keys)
+
         submit_label = submit["label"] if submit else "Simpan"
-        form = {
+        form: dict[str, Any] = {
             "type": "form",
             "title": "Form simulasi",
-            "fields": fields,
             "submitLabel": submit_label,
             "successToast": f"{submit_label} disimulasikan. Tidak ada API asli yang dipanggil.",
         }
+        if groups:
+            form["groups"] = groups
+        else:
+            fields = []
+            for element in main_field_elements:
+                field = _build_field(element, used_keys, screen=screen)
+                if field:
+                    fields.append(field)
+            form["fields"] = fields
         sections.append(form)
+
+    transcript_section = _build_transcript_section(transcript_elements)
+    if transcript_section:
+        sections.append(transcript_section)
 
     actions = []
     for element in action_elements:
@@ -1178,14 +1524,43 @@ def _build_page(
     if actions:
         sections.append({"type": "actions", "title": "Aksi halaman", "items": actions})
 
-    # Kartu dan link non-aksi dirender sebagai daftar, tanpa data karangan.
+    # Kartu yang berulang dirender sebagai grid kartu, bukan daftar tautan.
     action_labels = {_normalize(action["label"]) for action in actions}
+    card_items: list[dict[str, Any]] = []
+    seen_cards: set[str] = set()
+    for element in elements:
+        if _group_for(element["type"]) != "card":
+            continue
+        marker = _normalize(element["label"])
+        if not marker or marker in seen_cards:
+            continue
+        seen_cards.add(marker)
+        card_items.append(
+            {
+                "title": element["label"],
+                "subtitle": "Kartu dari rekonstruksi",
+                "actions": [],
+            }
+        )
+    cards_added = False
+    if len(card_items) >= 2 and not main_field_elements and not transcript_section:
+        sections.append(
+            {
+                "type": "cards",
+                "title": "Daftar Kartu",
+                "items": card_items,
+                "columns": 3 if len(card_items) >= 3 else 2,
+            }
+        )
+        cards_added = True
+
+    # Link non-aksi tetap dirender sebagai daftar, tanpa data karangan.
     list_items: list[dict[str, Any]] = []
     seen_items: set[str] = set()
     for element in elements:
         group = _group_for(element["type"])
         marker = _normalize(element["label"])
-        if group == "card":
+        if group == "card" and not cards_added:
             if marker in seen_items:
                 continue
             seen_items.add(marker)
@@ -1294,6 +1669,221 @@ def _build_seed(slug: str, datasets: list[dict[str, Any]], row_count: int = 8) -
 # ------------------------------------------------------------------ perakitan app
 
 
+def _route_group_key(screen: Screen) -> str:
+    route = (screen.route_label or "").strip()
+    if route.startswith("/"):
+        return route.rstrip("/") or "/"
+    return slugify(route or screen.screen_key) or "halaman"
+
+
+def _screen_page_title(screen: Screen) -> str | None:
+    if not screen or not isinstance(screen.structure, dict):
+        return None
+    for heading in screen.structure.get("headings") or []:
+        if isinstance(heading, dict) and int(heading.get("level") or 0) == 1:
+            label = str(heading.get("label") or "").strip()
+            if label:
+                return label
+    return None
+
+
+def _page_tokens(page: dict[str, Any]) -> set[str]:
+    tokens: set[str] = set()
+
+    def add(value: Any) -> None:
+        if isinstance(value, str):
+            marker = _normalize(value)
+            if marker:
+                tokens.add(marker)
+
+    add(page.get("title"))
+    add(page.get("subtitle"))
+    for section in page.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        add(section.get("title"))
+        add(section.get("description"))
+        add(section.get("submitLabel"))
+        for field in section.get("fields") or []:
+            if isinstance(field, dict):
+                add(field.get("key"))
+                add(field.get("label"))
+        for group in section.get("groups") or []:
+            if isinstance(group, dict):
+                add(group.get("title"))
+                for field in group.get("fields") or []:
+                    if isinstance(field, dict):
+                        add(field.get("key"))
+                        add(field.get("label"))
+                for action in group.get("actions") or []:
+                    if isinstance(action, dict):
+                        add(action.get("label"))
+        for action in section.get("items") or []:
+            if isinstance(action, dict):
+                add(action.get("label"))
+                add(action.get("title"))
+                add(action.get("text"))
+        columns = section.get("columns")
+        if isinstance(columns, list):
+            for column in columns:
+                if isinstance(column, dict):
+                    add(column.get("key"))
+                    add(column.get("label"))
+        for tab in section.get("tabs") or []:
+            if isinstance(tab, dict):
+                add(tab.get("label"))
+    return tokens
+
+
+def _page_score(page: dict[str, Any]) -> int:
+    score = 0
+    for section in page.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        kind = section.get("type")
+        if kind == "table":
+            score += 5 + len(section.get("columns") or [])
+        elif kind == "form":
+            score += 4 + len(section.get("fields") or [])
+            for group in section.get("groups") or []:
+                score += 3 + len(group.get("fields") or [])
+        elif kind in {"cards", "transcript"}:
+            score += 3 + len(section.get("items") or [])
+        elif kind == "actions":
+            score += 1 + len(section.get("items") or [])
+        elif kind == "tabs":
+            score += 2
+        else:
+            score += 1
+    return score
+
+
+def _build_page_group(
+    items: list[dict[str, Any]],
+    page_key: str,
+    route: str,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str | None]:
+    """Bangun satu halaman dari beberapa screen yang berbagi route.
+
+    Screen dengan route sama bisa berupa state tab (Settings) atau capture
+    duplikat dari halaman yang sama. Halaman subset dibuang, lalu state tab
+    digabung menjadi section `tabs`.
+    """
+    built: list[tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]] = []
+    errors: list[str] = []
+    for item in items:
+        screen: Screen = item["screen"]
+        draft: Reconstruction = item["draft"]
+        page, page_datasets, error = _build_page(draft, screen, page_key, route)
+        if page is None:
+            errors.append(error or f"Layar {screen.id} tidak bisa digenerate.")
+            continue
+        built.append((item, page, page_datasets))
+
+    if not built:
+        return None, [], errors[0] if errors else "Tidak ada layar yang bisa digenerate."
+
+    kept: list[tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]] = []
+    for entry in sorted(built, key=lambda pair: _page_score(pair[1]), reverse=True):
+        tokens = _page_tokens(entry[1])
+        if tokens and any(tokens <= _page_tokens(other[1]) for other in kept):
+            continue
+        kept.append(entry)
+    kept.sort(key=lambda pair: pair[0]["screen"].id)
+
+    tab_labels: list[str] = []
+    seen_labels: set[str] = set()
+    for item, _, _ in built:
+        elements, _ = _collect_elements(item["draft"])
+        for label in _detect_tab_labels(elements, item["screen"]):
+            marker = _normalize(label)
+            if marker and marker not in seen_labels:
+                seen_labels.add(marker)
+                tab_labels.append(label)
+
+    primary = max(kept, key=lambda pair: _page_score(pair[1]))
+    page = dict(primary[1])
+    page["key"] = page_key
+    page["route"] = route
+    page["title"] = _screen_page_title(primary[0]["screen"]) or page.get("title") or page_key
+
+    if tab_labels and len(kept) >= 2:
+        tabs = []
+        for index, (_, candidate, _) in enumerate(kept):
+            label = tab_labels[index] if index < len(tab_labels) else str(candidate.get("title") or f"Tab {index + 1}")
+            tabs.append(
+                {
+                    "key": _key_from_label(label, f"tab_{index + 1}"),
+                    "label": label,
+                    "sections": candidate.get("sections") or [],
+                }
+            )
+        for label in tab_labels[len(kept) :]:
+            tabs.append(
+                {
+                    "key": _key_from_label(label, "tab"),
+                    "label": label,
+                    "sections": [
+                        {
+                            "type": "text",
+                            "title": label,
+                            "body": "Konten tab ini belum terekstrak lengkap dari rekonstruksi.",
+                        }
+                    ],
+                }
+            )
+        page["sections"] = [{"type": "tabs", "title": page["title"], "tabs": tabs}]
+        page["kind"] = "custom"
+    elif tab_labels:
+        tabs = [
+            {
+                "key": _key_from_label(tab_labels[0], "tab_1"),
+                "label": tab_labels[0],
+                "sections": page.get("sections") or [],
+            }
+        ]
+        for index, label in enumerate(tab_labels[1:], start=2):
+            tabs.append(
+                {
+                    "key": _key_from_label(label, f"tab_{index}"),
+                    "label": label,
+                    "sections": [
+                        {
+                            "type": "text",
+                            "title": label,
+                            "body": "Konten tab ini belum terekstrak lengkap dari rekonstruksi.",
+                        }
+                    ],
+                }
+            )
+        page["sections"] = [{"type": "tabs", "title": page["title"], "tabs": tabs}]
+        page["kind"] = "custom"
+
+    nav_labels: list[str] = []
+    seen_nav: set[str] = set()
+    for item, _, _ in built:
+        elements, _ = _collect_elements(item["draft"])
+        for element in elements:
+            if _group_for(element["type"]) != "nav":
+                continue
+            label = element["label"]
+            marker = _normalize(label)
+            if marker and marker not in seen_nav:
+                seen_nav.add(marker)
+                nav_labels.append(label)
+    page["navLabels"] = nav_labels
+
+    datasets: list[dict[str, Any]] = []
+    seen_datasets: set[str] = set()
+    for _, _, page_datasets in kept:
+        for dataset in page_datasets:
+            key = dataset.get("key")
+            if key and key not in seen_datasets:
+                seen_datasets.add(key)
+                datasets.append(dataset)
+    return page, datasets, None
+
+
 def _collect_screen_groups(
     db: Session, project_id: int
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1334,7 +1924,14 @@ def _collect_screen_groups(
         if approved:
             approved.sort(key=lambda pair: (pair[0].capture_version, pair[1].updated_at), reverse=True)
             screen, draft = approved[0]
-            selected.append({"screen": screen, "draft": draft, "versions": versions})
+            selected.append(
+                {
+                    "screen": screen,
+                    "draft": draft,
+                    "versions": versions,
+                    "route_group": _route_group_key(screen),
+                }
+            )
             continue
 
         latest = versions[0]
@@ -1493,6 +2090,7 @@ def _build_nav(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _apply_action_targets(pages: list[dict[str, Any]]) -> None:
     first_app_page = next((p for p in pages if p.get("kind") != "auth"), None)
+
     playground_page = next(
         (
             p
@@ -1525,27 +2123,53 @@ def _apply_action_targets(pages: list[dict[str, Any]]) -> None:
     )
 
     for page in pages:
+        actions_to_resolve: list[dict[str, Any]] = []
+
+        hero_act = page.get("hero", {}).get("action")
+        if hero_act and isinstance(hero_act, dict):
+            actions_to_resolve.append(hero_act)
+
         for section in page.get("sections") or []:
             if section.get("type") == "form" and page.get("kind") == "auth" and first_app_page:
                 section["navigateTo"] = first_app_page["route"]
+            elif section.get("type") == "table" and section.get("headerAction"):
+                actions_to_resolve.append(section["headerAction"])
             elif section.get("type") == "actions":
                 for action in section.get("items") or []:
-                    label = _normalize(action.get("label", ""))
-                    if playground_page and page.get("key") != playground_page.get("key") and "playground" in label:
-                        action["navigateTo"] = playground_page["route"]
-                    elif error_page and page.get("key") != error_page.get("key") and "error" in label:
-                        action["navigateTo"] = error_page["route"]
-                    elif dashboard_page and page.get("key") != dashboard_page.get("key") and "dashboard" in label:
-                        action["navigateTo"] = dashboard_page["route"]
-                    else:
-                        for target in pages:
-                            if target["key"] == page["key"]:
-                                continue
-                            target_title = _normalize(target.get("title", ""))
-                            target_key = _normalize(target.get("key", ""))
-                            if (target_key and target_key in label) or (target_title and target_title in label):
-                                action["navigateTo"] = target["route"]
-                                break
+                    actions_to_resolve.append(action)
+
+        for action in actions_to_resolve:
+            label = _normalize(action.get("label", ""))
+            if action.get("navigateTo") or action.get("intent") == "create":
+                continue
+
+            if playground_page and page.get("key") != playground_page.get("key") and "playground" in label:
+                action["navigateTo"] = playground_page["route"]
+                action["intent"] = "navigate"
+            elif error_page and page.get("key") != error_page.get("key") and "error" in label:
+                action["navigateTo"] = error_page["route"]
+                action["intent"] = "navigate"
+            elif dashboard_page and page.get("key") != dashboard_page.get("key") and "dashboard" in label:
+                action["navigateTo"] = dashboard_page["route"]
+                action["intent"] = "navigate"
+            else:
+                for target in pages:
+                    if target["key"] == page["key"]:
+                        continue
+                    target_title = _normalize(target.get("title", ""))
+                    target_key = _normalize(target.get("key", ""))
+                    if (target_key and target_key in label) or (target_title and target_title in label):
+                        action["navigateTo"] = target["route"]
+                        action["intent"] = "navigate"
+                        break
+
+                    # Cocokkan kata kunci domain (misal: "arsip seluruh rapat" -> target halaman rapat/meetings)
+                    label_words = {w for w in label.split() if len(w) > 3}
+                    target_words = {w for w in (target_title.replace("-", " ") + " " + target_key.replace("-", " ")).split() if len(w) > 3}
+                    if label_words & target_words:
+                        action["navigateTo"] = target["route"]
+                        action["intent"] = "navigate"
+                        break
 
 
 def _render_assumptions_markdown(
@@ -1729,9 +2353,19 @@ def generate_simulation(
     used_page_keys: set[str] = set()
     used_routes: set[str] = set()
 
+    route_groups: dict[str, list[dict[str, Any]]] = {}
+    route_order: list[str] = []
     for item in selected:
         screen: Screen = item["screen"]
-        draft: Reconstruction = item["draft"]
+        group_key = item.get("route_group") or _route_group_key(screen)
+        if group_key not in route_groups:
+            route_groups[group_key] = []
+            route_order.append(group_key)
+        route_groups[group_key].append(item)
+
+    for group_key in route_order:
+        items = route_groups[group_key]
+        screen: Screen = items[0]["screen"]
         route = (screen.route_label or "").strip()
         if not route.startswith("/"):
             route = "/" + (slugify(route or screen.screen_key) or "halaman")
@@ -1746,28 +2380,30 @@ def generate_simulation(
         used_page_keys.add(page_key)
         used_routes.add(route)
 
-        page, page_datasets, error = _build_page(draft, screen, page_key, route)
+        page, page_datasets, error = _build_page_group(items, page_key, route)
         if error or page is None:
-            errors.append(
-                {
-                    "screen_key": screen.screen_key,
-                    "screen_title": screen.title,
-                    "reason": error or "Layar tidak bisa digenerate.",
-                }
-            )
+            for item in items:
+                screen = item["screen"]
+                errors.append(
+                    {
+                        "screen_key": screen.screen_key,
+                        "screen_title": screen.title,
+                        "reason": error or "Layar tidak bisa digenerate.",
+                    }
+                )
             continue
 
-        # Label nav dikumpulkan dulu; dipakai setelah semua halaman diketahui.
-        elements, _ = _collect_elements(draft)
-        nav_labels = [
-            element["label"]
-            for element in elements
-            if _group_for(element["type"]) == "nav"
-        ]
-        page["navLabels"] = nav_labels
         pages.append(page)
         datasets.extend(page_datasets)
-        assumptions_by_page.append((page["title"], page["route"], list(draft.assumptions or [])))
+        assumptions: list[Any] = []
+        seen_assumptions: set[str] = set()
+        for item in items:
+            for assumption in item["draft"].assumptions or []:
+                marker = str(getattr(assumption, "text", assumption))
+                if marker not in seen_assumptions:
+                    seen_assumptions.add(marker)
+                    assumptions.append(assumption)
+        assumptions_by_page.append((page["title"], page["route"], assumptions))
 
     if not pages:
         raise ConflictError(

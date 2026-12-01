@@ -4,6 +4,7 @@ import { applicationsApi, projectsApi } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { screensApi } from '../lib/capture'
 import type { Screen } from '../lib/capture'
+import { simulationApi } from '../lib/simulation'
 import { useAuth } from '../lib/auth'
 import { Alert, Badge, Card, EmptyState, PageHeader, Spinner, cn } from '../components/ui'
 
@@ -13,16 +14,18 @@ interface Product {
   screens: Screen[]
   latest?: Screen
   image?: string
+  runtimeExists?: boolean
 }
 
 const PHASES = [
   { name: 'Registry + Capture Studio', state: 'selesai' },
-  { name: 'Screen Repository', state: 'selesai' },
-  { name: 'UI Reconstruction', state: 'selesai' },
-  { name: 'Full Simulation', state: 'selesai' },
-  { name: 'Workflow + Walkthrough', state: 'selesai' },
+  { name: 'Screen Repository', state: 'berjalan' },
+  { name: 'UI Reconstruction', state: 'berjalan' },
+  { name: 'Full Simulation', state: 'berjalan' },
+  { name: 'Workflow + Walkthrough', state: 'berjalan' },
   { name: 'SOP Generator', state: 'selesai' },
-  { name: 'Publish + Analytics', state: 'selesai' },
+  { name: 'Publish + Analytics', state: 'berjalan' },
+  { name: 'Quality Assurance', state: 'berjalan' },
 ]
 
 export function DashboardPage() {
@@ -57,7 +60,10 @@ export function DashboardPage() {
             const projects = await projectsApi.listByApplication(app.id)
             const project = projects.items[0]
             if (!project) return { app, screens: [] }
-            const screens = await screensApi.list(project.id, { latest_only: true })
+            const [screens, runtime] = await Promise.all([
+              screensApi.list(project.id, { latest_only: true }),
+              simulationApi.runtime(project.id).catch(() => ({ exists: false })),
+            ])
             let image: string | undefined
             const latest = screens.items[0]
             if (latest) {
@@ -67,7 +73,14 @@ export function DashboardPage() {
                 image = undefined
               }
             }
-            return { app, project, screens: screens.items, latest, image }
+            return {
+              app,
+              project,
+              screens: screens.items,
+              latest,
+              image,
+              runtimeExists: Boolean(runtime.exists),
+            }
           }),
         )
         if (cancelled) return
@@ -97,7 +110,10 @@ export function DashboardPage() {
         label: 'Layar tertangkap',
         value: products.reduce((total, p) => total + p.screens.length, 0),
       },
-      { label: 'Simulasi siap demo', value: 0 },
+      {
+        label: 'Simulasi siap demo',
+        value: products.filter((p) => p.runtimeExists).length,
+      },
     ],
     [products],
   )
@@ -257,7 +273,7 @@ export function DashboardPage() {
                   className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-[10px] font-medium ${
                     phase.state === 'selesai'
                       ? 'bg-emerald-600 text-white'
-                      : phase.state === 'berikutnya'
+                      : phase.state === 'berjalan' || phase.state === 'berikutnya'
                         ? 'bg-brand-600 text-white'
                         : 'bg-slate-100 text-slate-500'
                   }`}

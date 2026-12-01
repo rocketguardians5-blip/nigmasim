@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { applicationsApi } from '../lib/api'
-import type { Application } from '../lib/api'
+import { applicationsApi, projectsApi } from '../lib/api'
+import type { Application, Project } from '../lib/api'
 import { demoApi } from '../lib/demo'
 import type {
   DemoLink,
@@ -20,11 +20,17 @@ import {
   PageHeader,
 } from '../components/ui'
 
+interface ProjectOption {
+  project: Project
+  appName: string
+}
+
 export function DemoManagementPage() {
   const { can } = useAuth()
   const [links, setLinks] = useState<DemoLink[]>([])
   const [scenarios, setScenarios] = useState<DemoScenario[]>([])
   const [apps, setApps] = useState<Application[]>([])
+  const [projects, setProjects] = useState<ProjectOption[]>([])
   const [openCreateLink, setOpenCreateLink] = useState(false)
   const [openEditLink, setOpenEditLink] = useState(false)
   const [openCreateScenario, setOpenCreateScenario] = useState(false)
@@ -43,34 +49,64 @@ export function DemoManagementPage() {
   const [busy, setBusy] = useState(false)
   const [activeTab, setActiveTab] = useState<'links' | 'scenarios'>('links')
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
 
   const canManage = can('demo:write')
   const canRead = can('demo:read')
 
+  const visibleProjects = useMemo(
+    () =>
+      selectedAppId
+        ? projects.filter((p) => p.project.application_id === selectedAppId)
+        : projects,
+    [projects, selectedAppId],
+  )
+
+  const appProjectIds = useMemo(() => {
+    if (!selectedAppId) return null
+    return new Set(visibleProjects.map((p) => p.project.id))
+  }, [selectedAppId, visibleProjects])
+
   const loadLinks = useCallback(async () => {
     if (!canRead) return
     try {
-      const data = await demoApi.listLinks(selectedAppId ?? undefined)
-      setLinks(data)
+      const data = await demoApi.listLinks(selectedProjectId ?? undefined)
+      setLinks(
+        appProjectIds && !selectedProjectId
+          ? data.filter((item) => item.project_id !== null && appProjectIds.has(item.project_id))
+          : data,
+      )
     } catch {
       setError('Gagal memuat demo link')
     }
-  }, [canRead, selectedAppId])
+  }, [canRead, selectedProjectId, appProjectIds])
 
   const loadScenarios = useCallback(async () => {
     if (!canRead) return
     try {
-      const data = await demoApi.listScenarios(selectedAppId ?? undefined)
-      setScenarios(data)
+      const data = await demoApi.listScenarios(selectedProjectId ?? undefined)
+      setScenarios(
+        appProjectIds && !selectedProjectId
+          ? data.filter((item) => item.project_id !== null && appProjectIds.has(item.project_id))
+          : data,
+      )
     } catch {
       /* biarkan kosong */
     }
-  }, [canRead, selectedAppId])
+  }, [canRead, selectedProjectId, appProjectIds])
 
   const loadApps = useCallback(async () => {
     try {
       const page = await applicationsApi.list()
-      setApps(page.items.filter((a) => a.authorization_status === 'approved'))
+      const approved = page.items.filter((a) => a.authorization_status === 'approved')
+      setApps(approved)
+      const allProjects = await Promise.all(
+        approved.map(async (app) => {
+          const res = await projectsApi.listByApplication(app.id)
+          return res.items.map((project) => ({ project, appName: app.name }))
+        }),
+      )
+      setProjects(allProjects.flat())
     } catch {
       setError('Gagal memuat aplikasi')
     }
@@ -209,21 +245,40 @@ export function DemoManagementPage() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Card title="Aplikasi sumber">
-          <Field label="Pilih aplikasi">
-            <select
-              className="input"
-              value={selectedAppId ?? ''}
-              onChange={(e) => setSelectedAppId(Number(e.target.value) || null)}
-            >
-              <option value="">— semua aplikasi —</option>
-              {apps.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <Card title="Filter sumber" className="sm:col-span-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Aplikasi">
+              <select
+                className="input"
+                value={selectedAppId ?? ''}
+                onChange={(e) => {
+                  setSelectedAppId(Number(e.target.value) || null)
+                  setSelectedProjectId(null)
+                }}
+              >
+                <option value="">— semua aplikasi —</option>
+                {apps.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Project">
+              <select
+                className="input"
+                value={selectedProjectId ?? ''}
+                onChange={(e) => setSelectedProjectId(Number(e.target.value) || null)}
+              >
+                <option value="">— semua project —</option>
+                {visibleProjects.map(({ project, appName }) => (
+                  <option key={project.id} value={project.id}>
+                    {appName} — {project.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
         </Card>
 
         <Card className="col-span-full sm:col-span-2">
@@ -358,8 +413,8 @@ export function DemoManagementPage() {
           <Field label="Project (opsional)">
             <select className="input" value={linkProjectId ?? ''} onChange={(e) => setLinkProjectId(Number(e.target.value) || null)}>
               <option value="">— tanpa project —</option>
-              {apps.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
+              {projects.map(({ project, appName }) => (
+                <option key={project.id} value={project.id}>{appName} — {project.name}</option>
               ))}
             </select>
           </Field>
@@ -391,8 +446,8 @@ export function DemoManagementPage() {
           <Field label="Project (opsional)">
             <select className="input" value={scenarioProjectId ?? ''} onChange={(e) => setScenarioProjectId(Number(e.target.value) || null)}>
               <option value="">— tanpa project —</option>
-              {apps.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
+              {projects.map(({ project, appName }) => (
+                <option key={project.id} value={project.id}>{appName} — {project.name}</option>
               ))}
             </select>
           </Field>

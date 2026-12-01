@@ -103,19 +103,24 @@ def increment_view_count(db: Session, link: DemoLink) -> None:
 # ---------------------------------------------------------------- Public access
 
 
-def get_public_demo_info(db: Session, token: str) -> DemoLinkPublic | None:
-    """Info publik untuk link demo. Tidak membutuhkan autentikasi."""
-    link = get_demo_link_by_token(db, token)
-    if link is None:
-        return None
-    if not link.is_active:
-        return None
+def is_link_accessible(link: DemoLink | None) -> bool:
+    if link is None or not link.is_active:
+        return False
     if link.expires_at is not None:
         exp = link.expires_at
         if exp.tzinfo is None:
             exp = exp.replace(tzinfo=timezone.utc)
         if exp < datetime.now(timezone.utc):
-            return None
+            return False
+    return True
+
+
+def get_public_demo_info(db: Session, token: str) -> DemoLinkPublic | None:
+    """Info publik untuk link demo. Tidak membutuhkan autentikasi."""
+    link = get_demo_link_by_token(db, token)
+    if not is_link_accessible(link):
+        return None
+    assert link is not None
     return DemoLinkPublic(
         token=link.token,
         name=link.name,
@@ -136,12 +141,8 @@ def verify_demo_password(
         return False, "Demo tidak ditemukan"
     if not link.is_active:
         return False, "Demo tidak aktif"
-    if link.expires_at is not None:
-        exp = link.expires_at
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if exp < datetime.now(timezone.utc):
-            return False, "Demo sudah kedaluwarsa"
+    if not is_link_accessible(link):
+        return False, "Demo sudah kedaluwarsa"
     if link.password_hash is None:
         return True, None
     if not verify_password(password, link.password_hash):
@@ -158,8 +159,9 @@ def record_demo_view(db: Session, token: str) -> None:
 def get_demo_screens(db: Session, token: str) -> list[dict[str, Any]] | None:
     """Ambil data layar untuk demo publik. Tidak membutuhkan autentikasi."""
     link = get_demo_link_by_token(db, token)
-    if link is None or not link.is_active:
+    if not is_link_accessible(link):
         return None
+    assert link is not None
     if not link.screen_ids:
         return []
 

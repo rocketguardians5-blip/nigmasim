@@ -23,6 +23,14 @@
       "description": "Aplikasi mock untuk menguji render theme visual.",
       "path": "/?app=mock-theme",
       "accent": "#2563eb"
+    },
+    {
+      "slug": "demo-meeting-notes-meeting-notes",
+      "name": "Demo Meeting Notes",
+      "icon": "grid",
+      "description": "Simulasi hidup Meeting-notes — dibangun dari 8 layar rekonstruksi yang disetujui.",
+      "path": "/?app=demo-meeting-notes-meeting-notes",
+      "accent": "#4268ff"
     }
   ]
 }

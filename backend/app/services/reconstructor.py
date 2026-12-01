@@ -1501,6 +1501,11 @@ OUTPUT FORMAT (JSON only, no markdown):
       "component_type": "button|link|input|select|textarea|heading|table|card|image|nav-item|header-item|field|form|icon|logo|dropdown",
       "label": "string (deskriptif, bahasa Indonesia, mis: 'Tombol Buy Now', 'Menu HOME', 'Field Email', 'Kartu Fitur HDMI')",
       "confidence": 0.0,
+      "intent": {
+        "action_type": "create|detail|navigate|export|filter|action",
+        "target_entity": "string (opsional, mis: 'rapat', 'pengguna', 'transkrip')",
+        "description": "string (tujuan fungsi tombol)"
+      },
       "props": {
         "box": {"x": number, "y": number, "w": number, "h": number},
         "input_type": "text|email|password|number|select",
@@ -1529,6 +1534,13 @@ OUTPUT FORMAT (JSON only, no markdown):
     "has_header": false
   }
 }
+
+INTENT TOMBOL / AKSI (khusus button/link):
+- "create" bila tombol untuk menambah/membuat data baru (mis. 'Inisialisasi Rapat Baru', 'Tambah User', 'New Project')
+- "detail" bila tombol untuk melihat/membuka studio/inspeksi baris (mis. 'Buka Studio', 'Inspect', 'Lihat Detail')
+- "navigate" bila tombol mengarahkan ke halaman atau arsip lain (mis. 'Arsip Seluruh Rapat', 'Kembali', 'Buka Dashboard')
+- "export" bila tombol untuk mengunduh/export data (mis. 'Unduh CSV', 'Export PDF')
+- "filter" bila tombol untuk memfilter status/kategori
 
 WAJIB DETEKSI (jangan lewatkan):
 - Semua tombol (button, CTA, submit, icon-button)
@@ -2158,6 +2170,18 @@ PETUNJUK DOM:
                 if key in ai_layout:
                     existing_analysis.layout[key] = ai_layout[key]
 
+            # Jika AI menentukan halaman tidak punya sidebar, pastikan regions & komponen konsisten
+            if ai_layout.get("has_sidebar") is False:
+                if "regions" in existing_analysis.layout and isinstance(existing_analysis.layout["regions"], dict):
+                    existing_analysis.layout["regions"]["sidebar"] = None
+                for comp in existing_analysis.components:
+                    if comp.get("region") == "sidebar":
+                        box = (comp.get("props") or {}).get("box") or {}
+                        y = box.get("y", 50)
+                        comp["region"] = "header" if y < 15 else "main"
+                        if comp.get("component_type") == "nav-item":
+                            comp["component_type"] = "header-item" if comp["region"] == "header" else "link"
+
         # Blueprint "Draf struktur" digambar dari komponen final (detected + AI),
         # supaya panel menampilkan hasil analisis AI yang sebenarnya.
         vw = int(viewport.get("width") or 1440)
@@ -2284,9 +2308,13 @@ def _structure_to_components(structure: dict, viewport: dict, elements: list[Scr
         order += 1
 
     # 1. Struktur semantik (dari capture worker)
-    # Navigasi -> nav-item
+    # Navigasi -> nav-item / header-item
     for nav in structure.get("navs", []):
-        add_comp("nav-item", nav.get("label") or "Navigasi", nav.get("box"), region="sidebar" if nav.get("box", {}).get("x", 0) < vw * 0.25 else "header")
+        box = nav.get("box", {})
+        y = box.get("y", 0)
+        x = box.get("x", 0)
+        region = "header" if y < vh * 0.15 else ("sidebar" if x < vw * 0.25 else "main")
+        add_comp("header-item" if region == "header" else "nav-item", nav.get("label") or "Navigasi", box, region=region)
 
     # Tabel -> table
     for table in structure.get("tables", []):
@@ -2377,12 +2405,12 @@ def _structure_to_components(structure: dict, viewport: dict, elements: list[Scr
             comp_type = _map_element_to_component(el)
             label = el.label or comp_type
             
-            # Tentukan region berdasarkan posisi
+            # Tentukan region berdasarkan posisi: header diprioritaskan untuk elemen atas
             region = "main"
-            if pct_box["x"] < 20 and pct_box["w"] < 25:
-                region = "sidebar"
-            elif pct_box["y"] < 12:
+            if pct_box["y"] < 12:
                 region = "header"
+            elif pct_box["x"] < 20 and pct_box["w"] < 25 and pct_box["h"] > 35:
+                region = "sidebar"
             
             # Jika elemen di sidebar dan bertipe link, anggap sebagai nav-item
             if region == "sidebar" and comp_type == "link":

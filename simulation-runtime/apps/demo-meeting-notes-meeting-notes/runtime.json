@@ -1,0 +1,262 @@
+{
+  "slug": "demo-meeting-notes-meeting-notes",
+  "name": "Demo Meeting Notes",
+  "description": "Simulasi hidup Meeting-notes — dibangun dari 8 layar rekonstruksi yang disetujui.",
+  "project_id": 3,
+  "application_id": 3,
+  "application_name": "Meeting-notes",
+  "generated_at": "2026-11-25T11:37:19Z",
+  "runtime_path": "/?app=demo-meeting-notes-meeting-notes",
+  "screens": [
+    {
+      "key": "login",
+      "title": "Masuk ke Meeting Notes",
+      "route": "/login",
+      "kind": "auth"
+    },
+    {
+      "key": "meeting-notes-notulen-transkripsi-rapat-2",
+      "title": "Dokumen Rapat Terbaru",
+      "route": "/",
+      "kind": "table"
+    },
+    {
+      "key": "meetings",
+      "title": "Meeting Notes — Notulen & Transkripsi Rapat",
+      "route": "/meetings",
+      "kind": "custom"
+    },
+    {
+      "key": "meetings-create",
+      "title": "Meeting Notes — Notulen & Transkripsi Rapat",
+      "route": "/meetings/create",
+      "kind": "custom"
+    },
+    {
+      "key": "settings",
+      "title": "Konfigurasi API Eksternal",
+      "route": "/settings",
+      "kind": "custom"
+    },
+    {
+      "key": "settings-2",
+      "title": "Pengaturan Sistem & Pengguna",
+      "route": "/settings-settings-2",
+      "kind": "table"
+    },
+    {
+      "key": "meetings-4",
+      "title": "Riwayat Berkas Rekaman Suara",
+      "route": "/meetings/4",
+      "kind": "custom"
+    },
+    {
+      "key": "meetings-4-2",
+      "title": "Rapat 2026-11-17 09.27.57 Konfirmasi Mapping Dashboard Factory dan Department Utility",
+      "route": "/meetings/4-meetings-4-2",
+      "kind": "custom"
+    }
+  ],
+  "errors": [],
+  "skipped": [],
+  "assumptions": [
+    {
+      "screen_title": "Masuk ke Meeting Notes",
+      "route": "/login",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Halaman login terdiri dari dua bagian utama terpusat: kartu form masuk di sebelah kiri dan panel demo hak akses cepat di sebelah kanan.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Pengguna dapat mengklik tombol peran demo di panel kanan untuk mengisi otomatis kredensial login atau melakukan login 1-klik.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Dokumen Rapat Terbaru",
+      "route": "/",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Aplikasi memiliki struktur sidebar navigasi tetap di sebelah kiri dan area utama di sebelah kanan.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Komponen",
+          "description": "Kartu-kartu statistik executive overview bersifat informatif dan interaktif.",
+          "confidence": "medium",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Meeting Notes — Notulen & Transkripsi Rapat",
+      "route": "/meetings",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Tampilan menggunakan tata letak sidebar kiri tetap untuk navigasi utama dan area konten utama di sebelah kanan.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Area pencarian menyertakan field teks dan dropdown filter berdasarkan status rapat.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Meeting Notes — Notulen & Transkripsi Rapat",
+      "route": "/meetings/create",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Aplikasi memiliki struktur layout dua kolom dengan sidebar di kiri (20% lebar) dan area form utama di sebelah kanan.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Form Inisialisasi Rapat terbagi dalam 3 seksi utama: Informasi Dokumen & Jadwal, Daftar Peserta, dan Agenda Pembahasan.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Konfigurasi API Eksternal",
+      "route": "/settings",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Halaman memiliki sidebar navigasi di sisi kiri dan area formulir pengaturan di area konten utama.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Formulir pengaturan terbagi dalam seksi-seksi kartu: STT, Konfigurasi API, Lokasi Penyimpanan, dan Cadangan & Pemulihan Sistem.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Pengaturan Sistem & Pengguna",
+      "route": "/settings-settings-2",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Halaman memiliki sidebar navigasi utama di sebelah kiri dan area konten utama pengaturan di sebelah kanan.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Komponen",
+          "description": "Area Manajemen Pengguna menampilkan ringkasan jumlah akun dan tabel daftar pengguna dengan aksi hapus.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Riwayat Berkas Rekaman Suara",
+      "route": "/meetings/4",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Area transkripsi berisi baris-baris textarea yang dapat diedit langsung untuk menyesuaikan teks percakapan rapat.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Halaman rapat ini berupa halaman panjang yang dapat di-scroll vertikal, berisi bagian perekam suara, manajemen berkas, serta editor transkripsi.",
+          "confidence": "high",
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "screen_title": "Rapat 2026-11-17 09.27.57 Konfirmasi Mapping Dashboard Factory dan Department Utility",
+      "route": "/meetings/4-meetings-4-2",
+      "items": [
+        {
+          "topic": "Aturan bisnis",
+          "description": "Aturan bisnis TIDAK bisa dibaca dari tampilan. Semua aturan wajib diisi manual oleh pemilik proses.",
+          "confidence": "low",
+          "resolved": true
+        },
+        {
+          "topic": "Layout",
+          "description": "Aplikasi memiliki sidebar kiri tetap bertema gelap dan area konten utama yang dapat di-scroll vertikal.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Form",
+          "description": "Daftar segmen transkripsi menggunakan baris input textarea interaktif yang dapat diedit langsung oleh pengguna.",
+          "confidence": "high",
+          "resolved": true
+        },
+        {
+          "topic": "Komponen",
+          "description": "Pemberitahuan status persetujuan notulen draf kerja ditampilkan di bagian paling atas area konten utama.",
+          "confidence": "medium",
+          "resolved": true
+        }
+      ]
+    }
+  ]
+}

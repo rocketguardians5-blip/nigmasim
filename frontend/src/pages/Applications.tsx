@@ -26,6 +26,26 @@ const EMPTY_FORM = {
   version_label: '',
 }
 
+function normalizeUrl(raw: string): string {
+  let u = (raw || '').trim()
+  if (!u) return ''
+  if (/^s:\/?\/?/i.test(u)) u = u.replace(/^s:\/?\/?/i, 'https://')
+  if (/^https?\/+/i.test(u)) u = u.replace(/^(https?)\/+?/i, '$1://')
+  if (!/^https?:\/\//i.test(u)) {
+    if (
+      /^(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})/i.test(
+        u
+      ) ||
+      /:\d+/.test(u)
+    ) {
+      u = `http://${u}`
+    } else {
+      u = `https://${u}`
+    }
+  }
+  return u
+}
+
 export function ApplicationsPage() {
   const { can } = useAuth()
   const [items, setItems] = useState<Application[]>([])
@@ -38,6 +58,9 @@ export function ApplicationsPage() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+
+  const [editTarget, setEditTarget] = useState<Application | null>(null)
+  const [editForm, setEditForm] = useState(EMPTY_FORM)
 
   const [authTarget, setAuthTarget] = useState<Application | null>(null)
   const [authForm, setAuthForm] = useState({
@@ -68,13 +91,16 @@ export function ApplicationsPage() {
     setSaving(true)
     setFormError(null)
     try {
+      const cleanSource = normalizeUrl(form.source_url)
+      const cleanLogin = form.login_url.trim() ? normalizeUrl(form.login_url) : null
+
       const created = await applicationsApi.create({
         name: form.name.trim(),
         description: form.description.trim() || null,
         owner: form.owner.trim() || null,
         category: form.category.trim() || null,
-        source_url: form.source_url.trim(),
-        login_url: form.login_url.trim() || null,
+        source_url: cleanSource,
+        login_url: cleanLogin,
         environment_label: form.environment_label,
         version_label: form.version_label.trim() || null,
       })
@@ -83,7 +109,49 @@ export function ApplicationsPage() {
       setNotice(`Aplikasi "${created.name}" terdaftar dengan status Pending.`)
       await load()
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : 'Gagal menyimpan aplikasi')
+      if (err instanceof ApiError && Array.isArray(err.details) && err.details.length > 0) {
+        const detailMsg = err.details
+          .map((d: any) => `${d.loc?.[d.loc.length - 1] ?? 'field'}: ${d.msg}`)
+          .join('; ')
+        setFormError(`${err.message}: ${detailMsg}`)
+      } else {
+        setFormError(err instanceof ApiError ? err.message : 'Gagal menyimpan aplikasi')
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function submitEdit() {
+    if (!editTarget) return
+    setSaving(true)
+    setFormError(null)
+    try {
+      const cleanSource = normalizeUrl(editForm.source_url)
+      const cleanLogin = editForm.login_url.trim() ? normalizeUrl(editForm.login_url) : null
+
+      const updated = await applicationsApi.update(editTarget.id, {
+        name: editForm.name.trim(),
+        description: editForm.description.trim() || undefined,
+        owner: editForm.owner.trim() || undefined,
+        category: editForm.category.trim() || undefined,
+        source_url: cleanSource,
+        login_url: cleanLogin,
+        environment_label: editForm.environment_label,
+        version_label: editForm.version_label.trim() || undefined,
+      })
+      setEditTarget(null)
+      setNotice(`Aplikasi "${updated.name}" berhasil diperbarui.`)
+      await load()
+    } catch (err) {
+      if (err instanceof ApiError && Array.isArray(err.details) && err.details.length > 0) {
+        const detailMsg = err.details
+          .map((d: any) => `${d.loc?.[d.loc.length - 1] ?? 'field'}: ${d.msg}`)
+          .join('; ')
+        setFormError(`${err.message}: ${detailMsg}`)
+      } else {
+        setFormError(err instanceof ApiError ? err.message : 'Gagal memperbarui aplikasi')
+      }
     } finally {
       setSaving(false)
     }
@@ -202,6 +270,28 @@ export function ApplicationsPage() {
                         >
                           Detail
                         </Link>
+                        {can('applications:write') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditTarget(app)
+                              setEditForm({
+                                name: app.name,
+                                description: app.description ?? '',
+                                owner: app.owner ?? '',
+                                category: app.category ?? '',
+                                source_url: app.source_url,
+                                login_url: app.login_url ?? '',
+                                environment_label: app.environment_label,
+                                version_label: app.version_label ?? '',
+                              })
+                              setFormError(null)
+                            }}
+                            className="rounded px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100"
+                          >
+                            Edit
+                          </button>
+                        )}
                         {can('applications:authorize') && (
                           <button
                             type="button"
@@ -323,6 +413,97 @@ export function ApplicationsPage() {
               className="input min-h-[70px]"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Ringkasan singkat aplikasi sumber"
+            />
+          </Field>
+        </form>
+      </Modal>
+
+      <Modal
+        open={editTarget !== null}
+        title="Edit Aplikasi"
+        description="Perbarui data dan URL aplikasi sumber."
+        onClose={() => setEditTarget(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditTarget(null)}>
+              Batal
+            </Button>
+            <Button onClick={() => void submitEdit()} loading={saving}>
+              Simpan Perubahan
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => { e.preventDefault(); void submitEdit() }} className="space-y-3.5">
+          {formError && <Alert tone="danger">{formError}</Alert>}
+
+          <Field label="Nama aplikasi" required>
+            <input
+              className="input"
+              value={editForm.name}
+              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              placeholder="NigmaRisk"
+              required
+            />
+          </Field>
+
+          <Field label="URL aplikasi" required hint="Hanya http/https. Untuk server lokal bisa gunakan http://localhost:port atau http://IP:port">
+            <input
+              className="input"
+              value={editForm.source_url}
+              onChange={(e) => setEditForm({ ...editForm, source_url: e.target.value })}
+              placeholder="http://127.0.0.1:8001"
+              required
+            />
+          </Field>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field label="Kategori">
+              <input
+                className="input"
+                value={editForm.category}
+                onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                placeholder="Risk Management"
+              />
+            </Field>
+            <Field label="Pemilik">
+              <input
+                className="input"
+                value={editForm.owner}
+                onChange={(e) => setEditForm({ ...editForm, owner: e.target.value })}
+                placeholder="PT Nigmagrid Indo Nesia"
+              />
+            </Field>
+          </div>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field label="URL login">
+              <input
+                className="input"
+                value={editForm.login_url}
+                onChange={(e) => setEditForm({ ...editForm, login_url: e.target.value })}
+                placeholder="http://127.0.0.1:8001/login"
+              />
+            </Field>
+            <Field label="Environment">
+              <select
+                className="input"
+                value={editForm.environment_label}
+                onChange={(e) => setEditForm({ ...editForm, environment_label: e.target.value })}
+              >
+                <option value="staging">Staging</option>
+                <option value="production">Production</option>
+                <option value="demo">Demo</option>
+              </select>
+            </Field>
+          </div>
+
+          <Field label="Deskripsi">
+            <textarea
+              className="input min-h-[70px]"
+              value={editForm.description}
+              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
               placeholder="Ringkasan singkat aplikasi sumber"
             />
           </Field>

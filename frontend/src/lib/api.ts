@@ -257,6 +257,8 @@ export const authApi = {
   me: () => api.get<MeResponse>('/auth/me'),
   logout: (refreshToken: string | null) =>
     api.post<{ message: string }>('/auth/logout', { refresh_token: refreshToken }),
+  changePassword: (body: { current_password: string; new_password: string }) =>
+    api.post<{ message: string }>('/auth/change-password', body),
 }
 
 export const applicationsApi = {
@@ -301,6 +303,28 @@ export const usersApi = {
 
 export const healthApi = {
   check: () => api.get<{ status: string }>('/health'),
+}
+
+export interface SystemInfo {
+  app_name: string
+  env: string
+  debug: boolean
+  storage_root: string
+  database_type: string
+  allow_private_hosts: boolean
+  capture_worker_default: string
+  ai_vision: {
+    gemini_configured: boolean
+    gemini_model: string
+    gemini_fallbacks: string[]
+    gemini_fallback_enabled: boolean
+    nvidia_configured?: boolean
+    nvidia_model?: string
+  }
+}
+
+export const systemApi = {
+  info: () => api.get<SystemInfo>('/system/info'),
 }
 
 

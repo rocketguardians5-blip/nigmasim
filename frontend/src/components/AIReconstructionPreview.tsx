@@ -176,59 +176,95 @@ export function AIReconstructionPreview({ draft, className }: AIReconstructionPr
   const theme = draft.layout?.theme
   const pageBg = theme?.page?.backgroundColor || '#fafaf9'
   const pageFont = theme?.page?.fontFamily || 'inherit'
+
+  // Warna aksen: prioritaskan primary, fallback ke heading jika berwarna
+  const rawHeadingColor = theme?.text?.heading?.color || '#111827'
+  const isColoredHeading =
+    rawHeadingColor !== '#111827' &&
+    rawHeadingColor !== '#000000' &&
+    !rawHeadingColor.includes('17, 24, 39')
+  const accentColor = theme?.primary?.backgroundColor || (isColoredHeading ? rawHeadingColor : '#0d9488')
+
   const primaryStyle: React.CSSProperties = {
-    backgroundColor: theme?.primary?.backgroundColor || '#4268ff',
+    backgroundColor: accentColor,
     color: theme?.primary?.color || '#ffffff',
     borderRadius: theme?.primary?.borderRadius || '8px',
     fontWeight: theme?.primary?.fontWeight || '600',
   }
   const headingStyle: React.CSSProperties = {
-    color: theme?.text?.heading?.color || '#111827',
-    fontSize: theme?.text?.heading?.fontSize || '20px',
+    color: rawHeadingColor,
+    fontSize: theme?.text?.heading?.fontSize || '24px',
     fontWeight: theme?.text?.heading?.fontWeight || '700',
   }
   const bodyStyle: React.CSSProperties = {
     color: theme?.text?.body?.color || '#6b7280',
-    fontSize: theme?.text?.body?.fontSize || '13px',
+    fontSize: theme?.text?.body?.fontSize || '14px',
   }
   const cardStyle: React.CSSProperties = {
     backgroundColor: theme?.card?.backgroundColor || '#ffffff',
-    borderColor: theme?.card?.borderColor || 'rgba(231, 229, 228, 0.8)',
-    borderRadius: theme?.card?.borderRadius || '20px',
+    borderColor: theme?.card?.borderColor || 'rgba(217, 222, 227, 0.8)',
+    borderRadius: theme?.card?.borderRadius || '12px',
     boxShadow:
       theme?.card?.boxShadow ||
-      '0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
+      '0 2px 4px 0 rgba(161, 172, 184, 0.25)',
   }
 
-  // Klasifikasikan region komponen
-  const sidebarComponents = activeComponents.filter(
-    (c) => c.region === 'sidebar' || c.component_type === 'nav-item',
-  )
+  // Priority hasSidebar: jika AI eksplisit False, patuhi False
+  const hasExplicitSidebar = typeof draft.layout?.has_sidebar === 'boolean'
+  const hasSidebar: boolean = hasExplicitSidebar
+    ? Boolean(draft.layout?.has_sidebar)
+    : Boolean(draft.layout?.regions?.sidebar)
+
+  const hasHeader: boolean =
+    typeof draft.layout?.has_header === 'boolean'
+      ? Boolean(draft.layout.has_header)
+      : Boolean(draft.layout?.regions?.header || activeComponents.some((c) => c.region === 'header'))
+
+  // Klasifikasikan region komponen secara bersih
+  const sidebarComponents = hasSidebar
+    ? activeComponents.filter((c) => c.region === 'sidebar' || c.component_type === 'nav-item')
+    : []
+
   const headerComponents = activeComponents.filter(
-    (c) => c.region === 'header' || c.component_type === 'header-item',
+    (c) =>
+      c.region === 'header' ||
+      c.component_type === 'header-item' ||
+      (!hasSidebar &&
+        (c.props?.box?.y || 0) < 12 &&
+        (c.component_type === 'logo' ||
+          c.component_type === 'button' ||
+          c.component_type === 'link' ||
+          (c.label || '').toLowerCase().includes('login') ||
+          (c.label || '').toLowerCase().includes('register'))),
   )
+
   const mainComponents = activeComponents.filter(
     (c) => !sidebarComponents.includes(c) && !headerComponents.includes(c),
   )
 
-  // Cek apakah halaman bertipe Auth / Login
-  const hasSidebar = Boolean(
-    draft.layout?.has_sidebar || draft.layout?.regions?.sidebar || sidebarComponents.length > 0,
-  )
-  const hasHeader = Boolean(
-    draft.layout?.has_header || draft.layout?.regions?.header || headerComponents.length > 0,
-  )
+  // Cek apakah halaman bertipe Auth / Login (harus punya field password)
   const isAuthPage =
     !hasSidebar &&
-    (activeComponents.some(
+    activeComponents.some(
       (c) =>
         c.component_type === 'password' ||
-        (c.props?.input_type === 'password') ||
+        c.props?.input_type === 'password' ||
         (c.props?.dom as any)?.inputType === 'password' ||
-        (c.label || '').toLowerCase().includes('password') ||
-        (c.label || '').toLowerCase().includes('masuk'),
+        (c.label || '').toLowerCase().includes('password'),
+    )
+
+  // Cek apakah halaman bertipe Landing / Marketing / Public
+  const isLandingPage =
+    !hasSidebar &&
+    !isAuthPage &&
+    (activeComponents.some(
+      (c) =>
+        c.component_type === 'card' ||
+        (c.label || '').toLowerCase().includes('fitur') ||
+        c.component_type === 'image' ||
+        (c.label || '').toLowerCase().includes('proyek'),
     ) ||
-      Boolean(theme?.card))
+      mainComponents.some((c) => c.component_type === 'heading'))
 
   return (
     <div className={cn('flex flex-col space-y-3', className)}>
@@ -246,7 +282,13 @@ export function AIReconstructionPreview({ draft, className }: AIReconstructionPr
           </span>
         </div>
         <div className="text-[11px] text-slate-400 font-medium">
-          {isAuthPage ? 'Layout: Halaman Auth / Login' : hasSidebar ? 'Layout: Dashboard & Sidebar' : 'Layout: Standar'}
+          {isAuthPage
+            ? 'Layout: Halaman Auth / Login'
+            : isLandingPage
+              ? 'Layout: Landing Page / Publik'
+              : hasSidebar
+                ? 'Layout: Dashboard & Sidebar'
+                : 'Layout: Standar'}
         </div>
       </div>
 
@@ -263,6 +305,18 @@ export function AIReconstructionPreview({ draft, className }: AIReconstructionPr
             primaryStyle={primaryStyle}
             showPassword={showPassword}
             onTogglePassword={() => setShowPassword((prev) => !prev)}
+          />
+        ) : isLandingPage ? (
+          <LandingPreview
+            hasHeader={hasHeader}
+            headerComponents={headerComponents}
+            mainComponents={mainComponents}
+            pageBg={pageBg}
+            pageFont={pageFont}
+            headingStyle={headingStyle}
+            bodyStyle={bodyStyle}
+            cardStyle={cardStyle}
+            primaryStyle={primaryStyle}
           />
         ) : (
           <DashboardPreview
@@ -667,7 +721,388 @@ function RenderInputField({
 }
 
 /* =========================================================================
- * 2. Dashboard / App Preview Renderer
+ * 2. Landing / Marketing / Public Page Preview Renderer
+ * ========================================================================= */
+
+interface LandingPreviewProps {
+  hasHeader: boolean
+  headerComponents: ReconstructionComponent[]
+  mainComponents: ReconstructionComponent[]
+  pageBg: string
+  pageFont: string
+  headingStyle: React.CSSProperties
+  bodyStyle: React.CSSProperties
+  cardStyle: React.CSSProperties
+  primaryStyle: React.CSSProperties
+}
+
+function LandingPreview({
+  headerComponents,
+  mainComponents,
+  pageBg,
+  pageFont,
+  headingStyle,
+  bodyStyle,
+  cardStyle,
+  primaryStyle,
+}: LandingPreviewProps) {
+  // Brand / Logo di header
+  const logoComp =
+    headerComponents.find(
+      (c) =>
+        c.component_type === 'logo' ||
+        (c.label || '').toLowerCase().includes('logo') ||
+        (c.label || '').toLowerCase().includes('brand') ||
+        (c.props?.box && c.props.box.x < 15),
+    ) ||
+    mainComponents.find(
+      (c) =>
+        c.props?.box &&
+        c.props.box.y < 12 &&
+        c.props.box.x < 15 &&
+        (c.component_type === 'logo' ||
+          (c.label || '').toLowerCase().includes('logo') ||
+          (c.label || '').toLowerCase().includes('laravel')),
+    )
+
+  // Header Nav / Action Buttons (Login, Register, dll.)
+  const headerActions = headerComponents.filter(
+    (c) =>
+      c !== logoComp &&
+      (c.component_type === 'button' ||
+        c.component_type === 'link' ||
+        c.component_type === 'text' ||
+        c.component_type === 'header-item'),
+  )
+
+  // Hero Heading (h1/h2 pertama di main)
+  const heroHeading =
+    mainComponents.find(
+      (c) =>
+        (c.component_type === 'heading' || (c.props?.dom as any)?.tag === 'h1') &&
+        !((c.label || '').toLowerCase().includes('fitur') ||
+          (c.label || '').toLowerCase().includes('feature')),
+    ) || mainComponents.find((c) => c.component_type === 'heading')
+
+  // Hero Subtitle / Paragraf deskripsi
+  const heroSubtitle = mainComponents.find(
+    (c) =>
+      c.component_type === 'text' &&
+      c !== heroHeading &&
+      (c.label || '').length > 25 &&
+      !((c.label || '').toLowerCase().includes('reserved') ||
+        (c.label || '').toLowerCase().includes('copyright') ||
+        (c.label || '').toLowerCase().includes('©')),
+  )
+
+  // Tombol CTA Hero (Mulai Manajemen, Lihat Proyek)
+  const heroButtons = mainComponents.filter(
+    (c) =>
+      (c.component_type === 'button' ||
+        (c.label || '').toLowerCase().startsWith('tombol ') ||
+        (c.props?.dom as any)?.tag === 'button' ||
+        (c.props?.dom as any)?.tag === 'a') &&
+      !headerComponents.includes(c) &&
+      c !== logoComp &&
+      !((c.label || '').toLowerCase().includes('login') ||
+        (c.label || '').toLowerCase().includes('register')) &&
+      (c.props?.box ? c.props.box.y < 60 : true),
+  )
+
+  // Hero Image / Ilustrasi
+  const heroImage = mainComponents.find(
+    (c) =>
+      c.component_type === 'image' ||
+      (c.label || '').toLowerCase().includes('ilustrasi') ||
+      (c.label || '').toLowerCase().includes('illustration') ||
+      Boolean((c.props?.dom as any)?.icon?.img?.src),
+  )
+
+  const heroImgSrc = (heroImage?.props?.dom as any)?.icon?.img?.src
+
+  // Section Fitur: Heading
+  const featureHeading = mainComponents.find(
+    (c) =>
+      c.component_type === 'heading' &&
+      c !== heroHeading &&
+      ((c.label || '').toLowerCase().includes('fitur') ||
+        (c.label || '').toLowerCase().includes('feature')),
+  )
+
+  // Kartu Fitur (3 kartu)
+  const rawCards = mainComponents.filter(
+    (c) => c.component_type === 'card' || (c.label || '').toLowerCase().startsWith('kartu '),
+  )
+  const seenCardLabels = new Set<string>()
+  const featureCards: ReconstructionComponent[] = []
+  for (const card of rawCards) {
+    const norm = cleanLabel(card.label).toLowerCase().replace(/^kartu (fitur )?/, '').trim()
+    if (norm && !seenCardLabels.has(norm)) {
+      seenCardLabels.add(norm)
+      featureCards.push(card)
+    }
+  }
+
+  // Footer text
+  const footerComp = mainComponents.find(
+    (c) =>
+      (c.label || '').toLowerCase().includes('reserved') ||
+      (c.label || '').toLowerCase().includes('copyright') ||
+      (c.label || '').toLowerCase().includes('©') ||
+      ((c.props?.box?.y || 0) > 85 && c.component_type === 'text'),
+  )
+
+  const brandName = logoComp
+    ? cleanLabel((logoComp.props?.dom as any)?.text || logoComp.label).replace(/^logo\s+/i, '').trim()
+    : 'Laravel'
+
+  const heroTitle = heroHeading
+    ? cleanLabel((heroHeading.props?.dom as any)?.text || heroHeading.label).replace(/^(judul (utama )?)/i, '').trim()
+    : 'Selamat Datang'
+
+  const heroDesc = heroSubtitle
+    ? cleanLabel((heroSubtitle.props?.dom as any)?.text || heroSubtitle.label).replace(/^text\s+/i, '').trim()
+    : 'Aplikasi manajemen proyek, karyawan, dan data bisnis berbasis Laravel & Sneat. Kelola data proyek, tim, karyawan, pencatatan, pencarian, dan notifikasi dengan mudah.'
+
+  const sectionTitle = featureHeading
+    ? cleanLabel((featureHeading.props?.dom as any)?.text || featureHeading.label).replace(/^(judul (seksi )?)/i, '').trim()
+    : 'Fitur Utama'
+
+  const footerText = footerComp
+    ? cleanLabel((footerComp.props?.dom as any)?.text || footerComp.label).replace(/^text\s+/i, '').trim()
+    : '© 2026 Nigmagrid — All rights reserved.'
+
+  const accentColor = (primaryStyle.backgroundColor as string) || '#009688'
+
+  return (
+    <div
+      className="flex min-h-[520px] w-full flex-col rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm"
+      style={{ fontFamily: pageFont, backgroundColor: pageBg }}
+    >
+      {/* 1. Header / Navigation Bar */}
+      <header className="flex h-14 items-center justify-between border-b border-slate-200/80 bg-white px-6 sm:px-8 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="font-bold text-base tracking-tight"
+            style={{ color: accentColor }}
+          >
+            {brandName}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {headerActions.length > 0 ? (
+            headerActions.map((btn, idx) => {
+              const label = cleanLabel((btn.props?.dom as any)?.text || btn.label).replace(/^tombol\s+/i, '').trim()
+              const isPrimaryAction = label.toLowerCase().includes('login') || label.toLowerCase().includes('masuk') || idx === 0
+              return (
+                <button
+                  key={btn.id || idx}
+                  type="button"
+                  className={cn(
+                    'px-4 py-1.5 text-xs font-semibold rounded-md transition-all shadow-2xs',
+                    isPrimaryAction
+                      ? 'text-white'
+                      : 'border border-slate-300 text-slate-700 bg-white hover:bg-slate-50',
+                  )}
+                  style={isPrimaryAction ? { backgroundColor: accentColor } : undefined}
+                >
+                  {label}
+                </button>
+              )
+            })
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="px-4 py-1.5 text-xs font-semibold rounded-md text-white shadow-2xs"
+                style={{ backgroundColor: accentColor }}
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                className="px-4 py-1.5 text-xs font-semibold rounded-md border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs"
+              >
+                Register
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* 2. Hero Section */}
+      <section className="px-6 sm:px-10 py-10 sm:py-14 grid grid-cols-1 md:grid-cols-12 gap-8 items-center bg-white">
+        <div className="md:col-span-7 space-y-4">
+          <h1
+            className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight"
+            style={{ color: accentColor }}
+          >
+            {heroTitle}
+          </h1>
+
+          <p
+            className="text-xs sm:text-sm leading-relaxed text-slate-500 max-w-xl"
+            style={bodyStyle}
+          >
+            {heroDesc}
+          </p>
+
+          {/* CTA Buttons */}
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            {heroButtons.length > 0 ? (
+              heroButtons.map((btn, idx) => {
+                const label = cleanLabel((btn.props?.dom as any)?.text || btn.label).replace(/^tombol\s+/i, '').trim()
+                const isPrimary = idx === 0
+                return (
+                  <button
+                    key={btn.id || idx}
+                    type="button"
+                    className={cn(
+                      'px-5 py-2.5 text-xs sm:text-sm font-semibold rounded-lg shadow-sm transition-all',
+                      isPrimary
+                        ? 'text-white hover:opacity-90'
+                        : 'border bg-white hover:bg-slate-50',
+                    )}
+                    style={
+                      isPrimary
+                        ? { backgroundColor: accentColor }
+                        : { borderColor: accentColor, color: accentColor }
+                    }
+                  >
+                    {label}
+                  </button>
+                )
+              })
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="px-5 py-2.5 text-xs sm:text-sm font-semibold rounded-lg shadow-sm text-white"
+                  style={{ backgroundColor: accentColor }}
+                >
+                  Mulai Manajemen
+                </button>
+                <button
+                  type="button"
+                  className="px-5 py-2.5 text-xs sm:text-sm font-semibold rounded-lg shadow-sm border bg-white"
+                  style={{ borderColor: accentColor, color: accentColor }}
+                >
+                  Lihat Proyek
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Hero Illustration */}
+        <div className="md:col-span-5 flex justify-center items-center">
+          {heroImgSrc ? (
+            <img
+              src={heroImgSrc}
+              alt="Ilustrasi Hero"
+              className="max-h-56 w-auto object-contain drop-shadow-sm select-none"
+            />
+          ) : (
+            <div className="relative w-56 h-56 flex items-center justify-center">
+              <svg viewBox="0 0 200 200" className="w-48 h-48 drop-shadow-md">
+                <path
+                  d="M140 135 C140 160 110 180 75 180 C60 180 47 175 35 167 L15 175 L23 155 C15 145 10 133 10 120 C10 95 40 75 75 75 C110 75 140 95 140 120 Z"
+                  fill="#6ee7b7"
+                  fillOpacity="0.8"
+                />
+                <path
+                  d="M185 85 C185 110 155 130 120 130 C108 130 96 126 86 120 L65 127 L72 108 C65 98 60 87 60 75 C60 50 90 30 125 30 C160 30 185 50 185 75 Z"
+                  fill="#38bdf8"
+                />
+                <circle cx="100" cy="78" r="6" fill="white" />
+                <circle cx="125" cy="78" r="6" fill="white" />
+                <circle cx="150" cy="78" r="6" fill="white" />
+              </svg>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Features Section */}
+      <section className="px-6 sm:px-10 py-10 bg-slate-50/70 border-t border-slate-100 flex-1">
+        <div className="text-center mb-7">
+          <h2
+            className="text-lg sm:text-xl font-bold tracking-tight text-slate-800"
+            style={{ color: headingStyle.color }}
+          >
+            {sectionTitle}
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-5xl mx-auto">
+          {(featureCards.length > 0
+            ? featureCards
+            : [
+                { id: 1, label: 'Manajemen Proyek' },
+                { id: 2, label: 'Manajemen Karyawan' },
+                { id: 3, label: 'Validasi & Notifikasi' },
+              ]
+          ).map((card, idx) => {
+            const rawTitle = cleanLabel(((card as any).props?.dom as any)?.text || card.label).replace(/^kartu (fitur )?/i, '').trim()
+            const desc = rawTitle.toLowerCase().includes('proyek')
+              ? 'Tambah, edit, hapus, dan pantau proyek dengan mudah.'
+              : rawTitle.toLowerCase().includes('karyawan')
+                ? 'Kelola data karyawan, tim, dan peran dengan efisien.'
+                : rawTitle.toLowerCase().includes('notifikasi') || rawTitle.toLowerCase().includes('validasi')
+                  ? 'Dapatkan feedback instan saat mengelola data proyek dan karyawan.'
+                  : 'Kelola alur kerja dan konfigurasi data secara terstruktur.'
+
+            return (
+              <div
+                key={card.id || idx}
+                className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-2xs text-center flex flex-col items-center gap-3 transition-transform hover:-translate-y-0.5"
+                style={cardStyle}
+              >
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center mb-1"
+                  style={{ backgroundColor: `${accentColor}18`, color: accentColor }}
+                >
+                  {rawTitle.toLowerCase().includes('proyek') ? (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                      <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
+                      <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+                    </svg>
+                  ) : rawTitle.toLowerCase().includes('karyawan') ? (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                  ) : (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                    </svg>
+                  )}
+                </div>
+                <h3 className="text-sm font-bold text-slate-800">{rawTitle}</h3>
+                <p className="text-xs text-slate-500 leading-relaxed">{desc}</p>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* 4. Footer */}
+      <footer
+        className="py-3 px-6 text-center text-xs text-white shrink-0"
+        style={{ backgroundColor: accentColor }}
+      >
+        <p className="text-[11px] font-medium opacity-95 tracking-wide">
+          {footerText}
+        </p>
+      </footer>
+    </div>
+  )
+}
+
+/* =========================================================================
+ * 3. Dashboard / App Preview Renderer
  * ========================================================================= */
 
 interface DashboardPreviewProps {
@@ -719,13 +1154,21 @@ function DashboardPreview({
       (c.label || '').toLowerCase().includes('statistik') ||
       (c.label || '').toLowerCase().includes('total ') ||
       (c.label || '').toLowerCase().includes('rate') ||
-      (c.label || '').toLowerCase().includes('trends'),
+      (c.label || '').toLowerCase().includes('trends') ||
+      (c.component_type === 'card' && hasSidebar),
   )
 
-  // Tabel atau section lain
+  // Tabel atau section data
   const tables = mainComponents.filter(
     (c) => c.component_type === 'table' || (c.label || '').toLowerCase().includes('tabel'),
   )
+
+  const headerLogo = headerComponents.find(
+    (c) => c.component_type === 'logo' || (c.label || '').toLowerCase().includes('logo'),
+  )
+  const headerTitle = headerLogo
+    ? cleanLabel((headerLogo.props?.dom as any)?.text || headerLogo.label).replace(/^logo\s+/i, '')
+    : 'Aplikasi'
 
   return (
     <div
@@ -737,7 +1180,7 @@ function DashboardPreview({
         <header className="flex h-13 items-center justify-between border-b border-slate-200 bg-white px-4 py-2.5 shrink-0">
           <div className="flex items-center gap-3">
             <span className="font-semibold text-xs text-slate-800">
-              API Nigma Portal
+              {headerTitle}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -766,10 +1209,10 @@ function DashboardPreview({
           <aside className="w-48 sm:w-56 shrink-0 border-r border-slate-200 bg-slate-50/70 p-3 flex flex-col gap-1">
             <div className="px-2 py-2 mb-1 flex items-center gap-2 border-b border-slate-200/60 pb-2.5">
               <span className="h-6 w-6 rounded-md bg-brand-600 text-white text-[11px] font-bold flex items-center justify-center">
-                N
+                {headerTitle.charAt(0).toUpperCase()}
               </span>
               <span className="text-xs font-semibold text-slate-800 truncate">
-                Nigma Gateway
+                {headerTitle}
               </span>
             </div>
             <nav className="space-y-0.5">
@@ -789,17 +1232,9 @@ function DashboardPreview({
                   </div>
                 ))
               ) : (
-                <>
-                  <div className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-50 text-brand-700">
-                    Dashboard Overview
-                  </div>
-                  <div className="px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:bg-slate-100">
-                    Katalog Error
-                  </div>
-                  <div className="px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:bg-slate-100">
-                    Playground HTTP
-                  </div>
-                </>
+                <div className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-50 text-brand-700">
+                  Dashboard
+                </div>
               )}
             </nav>
           </aside>
@@ -819,9 +1254,11 @@ function DashboardPreview({
               >
                 {headings[0] ? cleanLabel((headings[0].props?.dom as any)?.text || headings[0].label) : 'Overview'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5" style={bodyStyle}>
-                Ringkasan gateway dan status layanan aktif hasil rekonstruksi.
-              </p>
+              {headings[1] && (
+                <p className="text-xs text-slate-500 mt-1" style={bodyStyle}>
+                  {cleanLabel((headings[1].props?.dom as any)?.text || headings[1].label)}
+                </p>
+              )}
             </div>
 
             {/* Aksi Utama */}
@@ -847,7 +1284,7 @@ function DashboardPreview({
           </div>
 
           {/* Stat Cards / Metric Grid */}
-          {metricCards.length > 0 ? (
+          {metricCards.length > 0 && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {metricCards.map((card, idx) => (
                 <div
@@ -859,85 +1296,45 @@ function DashboardPreview({
                     {cleanLabel(card.label || `Metrik ${idx + 1}`)}
                   </p>
                   <p className="text-xl font-bold text-slate-900">
-                    {cleanLabel((card.props?.dom as any)?.text || (idx === 0 ? '12 APIs' : idx === 1 ? '99.98%' : '48.2k'))}
+                    {cleanLabel((card.props?.dom as any)?.text || `${(idx + 1) * 10}`)}
                   </p>
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm" style={cardStyle}>
-                <p className="text-[11px] text-slate-500">Total APIs</p>
-                <p className="text-xl font-bold text-slate-900">14 Active</p>
+          )}
+
+          {/* Tabel / Matrix Data */}
+          {tables.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden" style={cardStyle}>
+              <div className="border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-slate-800">
+                  {cleanLabel(tables[0].label || 'Data')}
+                </h3>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm" style={cardStyle}>
-                <p className="text-[11px] text-slate-500">Uptime</p>
-                <p className="text-xl font-bold text-slate-900">99.9%</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm" style={cardStyle}>
-                <p className="text-[11px] text-slate-500">Requests Today</p>
-                <p className="text-xl font-bold text-slate-900">128.4k</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm" style={cardStyle}>
-                <p className="text-[11px] text-slate-500">Error Rate</p>
-                <p className="text-xl font-bold text-emerald-600">0.02%</p>
+              <div className="p-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-slate-500">
+                      <th className="pb-2 font-medium">Nama</th>
+                      <th className="pb-2 font-medium">Kategori</th>
+                      <th className="pb-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-700">
+                    <tr>
+                      <td className="py-2.5 font-medium text-slate-900">Data Item 1</td>
+                      <td className="py-2.5 text-slate-500">Default</td>
+                      <td className="py-2.5">
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                          Aktif
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
-
-          {/* Tabel / Matrix Live */}
-          <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden" style={cardStyle}>
-            <div className="border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-slate-800">
-                {tables[0] ? cleanLabel(tables[0].label) : 'Live Service Matrix'}
-              </h3>
-              <span className="text-[11px] text-slate-400">Terpantau otomatis</span>
-            </div>
-            <div className="p-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 text-slate-500">
-                    <th className="pb-2 font-medium">Service Name</th>
-                    <th className="pb-2 font-medium">Endpoint</th>
-                    <th className="pb-2 font-medium">Status</th>
-                    <th className="pb-2 font-medium">Latency</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  <tr>
-                    <td className="py-2.5 font-medium text-slate-900">SIMRS NigmaCare</td>
-                    <td className="py-2.5 font-mono text-[11px]">/api/v2/simrs</td>
-                    <td className="py-2.5">
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                        Operational
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-slate-500">42ms</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2.5 font-medium text-slate-900">PIMS Mobile API</td>
-                    <td className="py-2.5 font-mono text-[11px]">/api/v1/pims</td>
-                    <td className="py-2.5">
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                        Operational
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-slate-500">58ms</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2.5 font-medium text-slate-900">Mobile Services (e-KYC)</td>
-                    <td className="py-2.5 font-mono text-[11px]">/api/v2/ekyc</td>
-                    <td className="py-2.5">
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                        Operational
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-slate-500">76ms</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </main>
       </div>
     </div>

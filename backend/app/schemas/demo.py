@@ -119,6 +119,7 @@ class DemoPasswordVerify(BaseModel):
 class DemoAccessResult(BaseModel):
     access_granted: bool
     token: str
+    access_token: str | None = None
     name: str
     description: str | None = None
     screen_ids: list[int]

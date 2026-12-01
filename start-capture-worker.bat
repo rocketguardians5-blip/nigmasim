@@ -33,12 +33,12 @@ set "HEADLESS=false"
 
 echo ============================================
 echo  NigmaSim Capture Worker
-echo  Host: 0.0.0.0   Port: 8010   Headless: false
+echo  Host: 0.0.0.0   Port: 8001   Headless: false
 echo  Jalankan dari folder: %CD%
 echo ============================================
 echo.
 
-"..\.venv\Scripts\python.exe" -m uvicorn main:app --host 0.0.0.0 --port 8010
+"..\.venv\Scripts\python.exe" -m uvicorn main:app --host 0.0.0.0 --port 8001
 
 echo.
 echo Worker berhenti. Tekan tombol apa saja untuk menutup jendela ini.
