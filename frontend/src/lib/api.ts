@@ -327,4 +327,29 @@ export const systemApi = {
   info: () => api.get<SystemInfo>('/system/info'),
 }
 
+export interface AuditLogEntry {
+  id: number
+  actor_id: number | null
+  actor_name: string | null
+  actor_email: string | null
+  action: string
+  entity_type: string
+  entity_id: number | null
+  meta: Record<string, unknown> | null
+  ip_address: string | null
+  created_at: string
+}
+
+export const auditApi = {
+  list: (params: { action?: string; entity_type?: string; search?: string; page?: number; page_size?: number } = {}) => {
+    const query = new URLSearchParams()
+    if (params.action) query.set('action', params.action)
+    if (params.entity_type) query.set('entity_type', params.entity_type)
+    if (params.search) query.set('search', params.search)
+    if (params.page) query.set('page', String(params.page))
+    if (params.page_size) query.set('page_size', String(params.page_size))
+    return api.get<Page<AuditLogEntry>>(`/audit-logs${query.toString() ? '?' + query.toString() : ''}`)
+  },
+}
+
 

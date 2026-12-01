@@ -11,6 +11,8 @@ export interface VisitorStatCreate {
   ip_address?: string | null
   user_agent?: string | null
   referrer?: string | null
+  duration_seconds?: number | null
+  tutorial_completed?: boolean
 }
 
 export interface VisitorStatOut {
@@ -19,6 +21,8 @@ export interface VisitorStatOut {
   ip_address: string | null
   user_agent: string | null
   referrer: string | null
+  duration_seconds: number | null
+  tutorial_completed: boolean
   visited_at: string
 }
 
@@ -30,6 +34,9 @@ export interface PathStat {
 export interface VisitorStatsSummary {
   total_visits: number
   unique_visitors: number
+  avg_duration_seconds: number
+  completed_demos: number
+  total_leads: number
   visits_by_path: PathStat[]
   recent_visits: VisitorStatOut[]
 }
@@ -52,4 +59,7 @@ export const analyticsApi = {
       `/analytics/stats${query.toString() ? '?' + query.toString() : ''}`
     )
   },
+
+  cleanup: (days = 90) =>
+    api.post<{ deleted: number; retention_days: number }>(`/analytics/cleanup?days=${days}`),
 }

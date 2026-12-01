@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { applicationsApi, projectsApi } from '../lib/api'
+import { applicationsApi, downloadWithAuth, projectsApi } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { demoApi } from '../lib/demo'
 import type {
+  DemoLead,
   DemoLink,
   DemoLinkUpdate,
   DemoScenario,
@@ -38,8 +39,14 @@ export function DemoManagementPage() {
   const [linkName, setLinkName] = useState('')
   const [linkDesc, setLinkDesc] = useState('')
   const [linkProjectId, setLinkProjectId] = useState<number | null>(null)
+  const [linkScenarioId, setLinkScenarioId] = useState<number | null>(null)
   const [linkScreenIds, setLinkScreenIds] = useState<string>('')
   const [linkPassword, setLinkPassword] = useState('')
+  const [linkRequireLead, setLinkRequireLead] = useState(false)
+  const [linkIsActive, setLinkIsActive] = useState(true)
+  const [linkExpiresAt, setLinkExpiresAt] = useState('')
+  const [leadsModalLink, setLeadsModalLink] = useState<DemoLink | null>(null)
+  const [leads, setLeads] = useState<DemoLead[]>([])
   const [scenarioName, setScenarioName] = useState('')
   const [scenarioDesc, setScenarioDesc] = useState('')
   const [scenarioProjectId, setScenarioProjectId] = useState<number | null>(null)
@@ -140,8 +147,12 @@ export function DemoManagementPage() {
     setLinkName('')
     setLinkDesc('')
     setLinkProjectId(null)
+    setLinkScenarioId(null)
     setLinkScreenIds('')
     setLinkPassword('')
+    setLinkRequireLead(false)
+    setLinkIsActive(true)
+    setLinkExpiresAt('')
     setEditingLink(null)
     setOpenCreateLink(false)
     setOpenEditLink(false)
@@ -169,6 +180,10 @@ export function DemoManagementPage() {
           name: linkName,
           description: linkDesc || null,
           project_id: linkProjectId || undefined,
+          scenario_id: linkScenarioId || null,
+          require_lead: linkRequireLead,
+          is_active: linkIsActive,
+          expires_at: linkExpiresAt ? new Date(linkExpiresAt).toISOString() : null,
           screen_ids: screenIds,
           password: linkPassword || undefined,
         }),
@@ -190,12 +205,39 @@ export function DemoManagementPage() {
       name: linkName,
       description: linkDesc || null,
       project_id: linkProjectId || undefined,
+      scenario_id: linkScenarioId,
+      require_lead: linkRequireLead,
+      is_active: linkIsActive,
+      expires_at: linkExpiresAt ? new Date(linkExpiresAt).toISOString() : null,
       screen_ids: screenIds,
       ...(linkPassword ? { password: linkPassword } : {}),
     }
 
     await run(() => demoApi.updateLink(editingLink.id, payload), 'Demo link diperbarui')
     resetLinkForm()
+  }
+
+  async function openLeads(link: DemoLink) {
+    setLeadsModalLink(link)
+    try {
+      setLeads(await demoApi.listLeads(link.id))
+    } catch {
+      setLeads([])
+      setError('Gagal memuat daftar lead')
+    }
+  }
+
+  async function exportOffline(link: DemoLink) {
+    try {
+      await downloadWithAuth(
+        demoApi.exportOfflinePath(link.id),
+        `nigmasim-demo-${link.id}-offline.zip`,
+        'application/zip',
+      )
+      setNotice(`Paket demo offline "${link.name}" berhasil diunduh.`)
+    } catch {
+      setError('Gagal mengunduh paket demo offline')
+    }
   }
 
   async function deleteLink(link: DemoLink) {
@@ -325,13 +367,31 @@ export function DemoManagementPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Link
                         to={`/public/demo/${link.token}`}
                         className="text-xs font-medium text-[#4268ff] hover:underline flex items-center gap-1"
                       >
                         Buka Demo
                       </Link>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            `${window.location.origin}/public/demo/${link.token}`,
+                          )
+                          setNotice('Link demo disalin ke clipboard.')
+                        }}
+                      >
+                        Salin Link
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => void exportOffline(link)}>
+                        Offline ZIP
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => void openLeads(link)}>
+                        Leads
+                      </Button>
                       {canManage && (
                         <Button
                           variant="secondary"
@@ -340,7 +400,11 @@ export function DemoManagementPage() {
                             setLinkName(link.name)
                             setLinkDesc(link.description ?? '')
                             setLinkProjectId(link.project_id ?? null)
+                            setLinkScenarioId(link.scenario_id ?? null)
                             setLinkScreenIds(link.screen_ids.join(', '))
+                            setLinkRequireLead(Boolean(link.require_lead))
+                            setLinkIsActive(Boolean(link.is_active))
+                            setLinkExpiresAt(link.expires_at ? link.expires_at.slice(0, 16) : '')
                             setLinkPassword('')
                             setEditingLink(link)
                             setOpenEditLink(true)
@@ -418,17 +482,76 @@ export function DemoManagementPage() {
               ))}
             </select>
           </Field>
+          <Field label="Skenario demo (opsional)" hint="Menampilkan catatan presenter per layar di Mode Presentasi">
+            <select className="input" value={linkScenarioId ?? ''} onChange={(e) => setLinkScenarioId(Number(e.target.value) || null)}>
+              <option value="">— tanpa skenario —</option>
+              {scenarios.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="ID layar (pisahkan koma)" hint="Contoh: 1, 2, 3">
             <input className="input" value={linkScreenIds} onChange={(e) => setLinkScreenIds(e.target.value)} />
           </Field>
           <Field label="Password (opsional)" hint="Kosongkan untuk akses publik tanpa sandi">
             <input className="input" type="password" value={linkPassword} onChange={(e) => setLinkPassword(e.target.value)} />
           </Field>
+          <Field label="Kedaluwarsa (opsional)">
+            <input
+              className="input"
+              type="datetime-local"
+              value={linkExpiresAt}
+              onChange={(e) => setLinkExpiresAt(e.target.value)}
+            />
+          </Field>
+          <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-700">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={linkRequireLead}
+                onChange={(e) => setLinkRequireLead(e.target.checked)}
+              />
+              Wajibkan registrasi lead
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={linkIsActive}
+                onChange={(e) => setLinkIsActive(e.target.checked)}
+              />
+              Link aktif
+            </label>
+          </div>
         </div>
         <footer className="flex justify-end gap-2 pt-4 border-t border-slate-200">
           <Button variant="secondary" onClick={resetLinkForm}>Batal</Button>
           <Button onClick={editingLink ? handleUpdateLink : handleCreateLink} loading={busy}>{editingLink ? 'Simpan Perubahan' : 'Buat Link'}</Button>
         </footer>
+      </Modal>
+
+      <Modal
+        open={Boolean(leadsModalLink)}
+        title={`Lead Terdaftar — ${leadsModalLink?.name ?? ''}`}
+        onClose={() => setLeadsModalLink(null)}
+      >
+        {leads.length === 0 ? (
+          <EmptyState title="Belum ada lead" description="Belum ada pengunjung yang mendaftar pada link demo ini." />
+        ) : (
+          <ul className="divide-y divide-slate-100 max-h-80 overflow-auto">
+            {leads.map((lead) => (
+              <li key={lead.id} className="py-2 text-xs">
+                <p className="font-medium text-slate-900">{lead.name}</p>
+                <p className="text-slate-600">
+                  {lead.email}
+                  {lead.company ? ` · ${lead.company}` : ''}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {new Date(lead.created_at).toLocaleString('id-ID')}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </Modal>
 
       <Modal

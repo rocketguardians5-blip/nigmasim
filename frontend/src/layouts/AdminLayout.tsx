@@ -30,6 +30,7 @@ interface NavItem {
   icon: (props: { size?: number; className?: string }) => ReactNode
   end?: boolean
   soon?: boolean
+  permission?: string
 }
 
 const NAV: NavItem[] = [
@@ -44,12 +45,13 @@ const NAV: NavItem[] = [
   { to: '/documentation', label: 'Documentation Generator', icon: IconDoc },
   { to: '/demos', label: 'Published Demos', icon: IconGlobe },
   { to: '/analytics', label: 'Analytics', icon: IconChart },
+  { to: '/audit-logs', label: 'Audit Log', icon: IconDoc, permission: 'audit:read' },
   { to: '/users', label: 'User Management', icon: IconUsers },
   { to: '/settings', label: 'Settings', icon: IconSettings },
 ]
 
 export function AdminLayout() {
-  const { user, logout } = useAuth()
+  const { user, logout, can } = useAuth()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<boolean>(
@@ -157,7 +159,7 @@ export function AdminLayout() {
       </div>
 
       <nav className="flex-1 space-y-px overflow-y-auto px-2.5 py-3">
-        {NAV.map((item) => {
+        {NAV.filter((item) => !item.permission || can(item.permission)).map((item) => {
           const Icon = item.icon
           return (
             <NavLink
