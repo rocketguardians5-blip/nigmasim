@@ -11,6 +11,8 @@ export interface DemoLink {
   description: string | null
   project_id: number | null
   screen_ids: number[]
+  scenario_id: number | null
+  require_lead: boolean
   is_active: boolean
   expires_at: string | null
   view_count: number
@@ -24,6 +26,8 @@ export interface DemoLinkCreate {
   description?: string | null
   project_id?: number | null
   screen_ids?: number[]
+  scenario_id?: number | null
+  require_lead?: boolean
   password?: string | null
   is_active?: boolean
   expires_at?: string | null
@@ -34,6 +38,8 @@ export interface DemoLinkUpdate {
   description?: string | null
   project_id?: number | null
   screen_ids?: number[] | null
+  scenario_id?: number | null
+  require_lead?: boolean
   password?: string | null
   is_active?: boolean
   expires_at?: string | null
@@ -44,6 +50,9 @@ export interface DemoLinkPublic {
   name: string
   description: string | null
   screen_ids: number[]
+  scenario_id?: number | null
+  scenario?: DemoScenario | null
+  require_lead?: boolean
   is_active: boolean
   expires_at: string | null
   password_required: boolean
@@ -56,8 +65,20 @@ export interface DemoAccessResult {
   name: string
   description: string | null
   screen_ids: number[]
+  scenario_id?: number | null
+  scenario?: DemoScenario | null
+  require_lead?: boolean
   password_required: boolean
   message: string | null
+}
+
+export interface DemoLead {
+  id: number
+  demo_link_id: number
+  name: string
+  email: string
+  company: string | null
+  created_at: string
 }
 
 export interface DemoScenarioStep {
@@ -108,6 +129,8 @@ export const demoApi = {
     request<DemoLink>(`/demo-links/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLink: (id: number) =>
     request<{ message: string }>(`/demo-links/${id}`, { method: 'DELETE' }),
+  listLeads: (linkId: number) => request<DemoLead[]>(`/demo-links/${linkId}/leads`),
+  exportOfflinePath: (linkId: number) => `/demo-links/${linkId}/export-offline`,
 
   // ---------- Demo Scenarios (auth required) ----------
   listScenarios: (projectId?: number, isTemplate?: boolean) => {
@@ -143,5 +166,18 @@ export const demoApi = {
   screenshotUrl: (token: string, screenId: number, demoToken?: string) => {
     const base = `${API_BASE}/public/demo/${encodeURIComponent(token)}/screens/${screenId}/screenshot`
     return demoToken ? `${base}?demo_token=${encodeURIComponent(demoToken)}` : base
+  },
+  submitLead: (
+    token: string,
+    body: { name: string; email: string; company?: string | null },
+    demoToken?: string,
+  ) => {
+    const headers: Record<string, string> = {}
+    if (demoToken) headers['X-Demo-Token'] = demoToken
+    return request<{ status: string; id: number }>(`/public/demo/${token}/lead`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    })
   },
 }

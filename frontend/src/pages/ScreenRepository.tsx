@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { applicationsApi, projectsApi, ApiError } from '../lib/api'
+import { applicationsApi, downloadWithAuth, projectsApi, ApiError } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { screensApi } from '../lib/capture'
 import type { NavigationNode, Screen, ScreenCategory, ScreenVersion } from '../lib/capture'
@@ -362,13 +362,45 @@ export function ScreenRepositoryPage() {
     setNotice(`Ekspor JSON berhasil (${screens.length} layar).`)
   }
 
+  async function downloadBackupZip() {
+    if (!projectId) return
+    setError(null)
+    try {
+      await downloadWithAuth(
+        screensApi.backupZipPath(projectId),
+        `screens-backup-project-${projectId}.zip`,
+        'application/zip',
+      )
+      setNotice('Backup ZIP screenshot & metadata berhasil diunduh.')
+    } catch {
+      setError('Gagal mengunduh backup ZIP.')
+    }
+  }
+
+  async function cleanupOldVersions() {
+    if (!projectId) return
+    if (!window.confirm('Hapus versi capture lama (non-approved) di luar 3 versi terbaru tiap layar?')) {
+      return
+    }
+    setError(null)
+    try {
+      const res = await screensApi.runRetention(projectId, 3)
+      setNotice(
+        `Retensi selesai: ${res.removed_screens} versi lama dihapus (${Math.round(res.freed_bytes / 1024)} KB dibebaskan).`,
+      )
+      void loadScreens()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal menjalankan retensi layar.')
+    }
+  }
+
   return (
     <div>
       <PageHeader
         title="Screen Repository"
         description="Semua layar yang tertangkap, dikelompokkan per modul, beserta versioning dan masking data sensitif."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               onClick={exportCSV}
@@ -385,6 +417,24 @@ export function ScreenRepositoryPage() {
             >
               Ekspor JSON
             </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void downloadBackupZip()}
+              disabled={!projectId || screens.length === 0}
+              title="Unduh backup ZIP screenshot & metadata"
+            >
+              Backup ZIP
+            </Button>
+            {can('screens:write') && (
+              <Button
+                variant="secondary"
+                onClick={() => void cleanupOldVersions()}
+                disabled={!projectId || screens.length === 0}
+                title="Bersihkan versi capture lama non-approved (simpan 3 terbaru)"
+              >
+                Retensi Versi
+              </Button>
+            )}
           </div>
         }
       />

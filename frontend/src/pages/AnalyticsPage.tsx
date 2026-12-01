@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { analyticsApi } from '../lib/analytics'
 import type { VisitorStatsSummary } from '../lib/analytics'
 import { useAuth } from '../lib/auth'
-import { Alert, Card, EmptyState, PageHeader, Spinner } from '../components/ui'
+import { Alert, Button, Card, EmptyState, PageHeader, Spinner } from '../components/ui'
 import { IconChart, IconPanel, IconUsers } from '../components/icons'
 
 export function AnalyticsPage() {
@@ -10,8 +10,10 @@ export function AnalyticsPage() {
   const [stats, setStats] = useState<VisitorStatsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const canRead = can('analytics:read')
+  const canWrite = can('analytics:write')
 
   const loadStats = useCallback(async () => {
     if (!canRead) {
@@ -37,12 +39,37 @@ export function AnalyticsPage() {
   const totalVisits = stats?.total_visits ?? 0
   const topPath = stats?.visits_by_path[0]
 
+  async function handleCleanup() {
+    if (!window.confirm('Hapus catatan kunjungan yang lebih lama dari 90 hari?')) return
+    setError(null)
+    try {
+      const res = await analyticsApi.cleanup(90)
+      setNotice(`Pembersihan selesai: ${res.deleted} catatan kunjungan (> ${res.retention_days} hari) dihapus.`)
+      void loadStats()
+    } catch {
+      setError('Gagal membersihkan log analitik')
+    }
+  }
+
   return (
     <div>
       <PageHeader
         title="Analytics"
-        description="Statistik kunjungan halaman publik dan demo. Tidak ada data pribadi sensitif yang dikumpulkan."
+        description="Statistik kunjungan halaman publik dan demo. IP disamarkan (/24) dan tidak ada data pribadi sensitif."
+        actions={
+          canWrite ? (
+            <Button variant="secondary" size="sm" onClick={() => void handleCleanup()}>
+              Bersihkan Log (&gt;90 hari)
+            </Button>
+          ) : undefined
+        }
       />
+
+      {notice && (
+        <div className="mb-4">
+          <Alert tone="success">{notice}</Alert>
+        </div>
+      )}
 
       {!canRead && (
         <div className="mb-4">
@@ -50,7 +77,7 @@ export function AnalyticsPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Card title="Total Kunjungan">
           <div className="flex items-end gap-2">
             <span className="text-3xl font-bold text-slate-900">{totalVisits}</span>
@@ -61,23 +88,7 @@ export function AnalyticsPage() {
           </div>
         </Card>
 
-        <Card title="Screen Paling Banyak Dilihat">
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-600">
-              <IconPanel size={16} />
-            </div>
-            <div>
-              <p className="text-[13px] font-medium text-slate-900 truncate">
-                {topPath ? topPath.path : '—'}
-              </p>
-              <p className="text-xs text-slate-500">
-                {topPath ? topPath.count : 0} kunjungan
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card title="Pengunjung Unik (per IP)">
+        <Card title="Pengunjung Unik (IP /24)">
           <div className="flex items-end gap-2">
             <span className="text-3xl font-bold text-slate-900">
               {stats?.unique_visitors ?? 0}
@@ -85,7 +96,45 @@ export function AnalyticsPage() {
             <span className="text-xs text-slate-500">pengunjung unik</span>
           </div>
           <div className="mt-3 flex items-center gap-1 text-xs text-slate-500">
-            <IconUsers size={12} /> Berdasarkan IP pengunjung
+            <IconUsers size={12} /> IP disamarkan untuk privasi
+          </div>
+        </Card>
+
+        <Card title="Rata-rata Durasi">
+          <div className="flex items-end gap-2">
+            <span className="text-3xl font-bold text-slate-900">
+              {stats?.avg_duration_seconds ?? 0}
+            </span>
+            <span className="text-xs text-slate-500">detik</span>
+          </div>
+          <div className="mt-3 text-xs text-slate-500">
+            {stats?.completed_demos ?? 0} demo selesai hingga akhir
+          </div>
+        </Card>
+
+        <Card title="Lead Terdaftar">
+          <div className="flex items-end gap-2">
+            <span className="text-3xl font-bold text-slate-900">
+              {stats?.total_leads ?? 0}
+            </span>
+            <span className="text-xs text-slate-500">prospek</span>
+          </div>
+          <div className="mt-3 text-xs text-slate-500">Dari form registrasi demo publik</div>
+        </Card>
+
+        <Card title="Halaman Terpopuler">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-600">
+              <IconPanel size={16} />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-medium text-slate-900">
+                {topPath ? topPath.path : '—'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {topPath ? topPath.count : 0} kunjungan
+              </p>
+            </div>
           </div>
         </Card>
       </div>

@@ -17,6 +17,7 @@ import { TutorialBuilderPage } from './pages/TutorialBuilder'
 import { DocumentationGeneratorPage } from './pages/DocumentationGenerator'
 import { DemoManagementPage } from './pages/DemoManagement'
 import { AnalyticsPage } from './pages/AnalyticsPage'
+import { AuditLogsPage } from './pages/AuditLogs'
 import { PublicDemoPage } from './pages/PublicDemo'
 import { SettingsPage } from './pages/Settings'
 import { usePageVisit } from './hooks/usePageVisit'
@@ -94,6 +95,7 @@ export function App() {
         <Route path="/documentation" element={<DocumentationGeneratorPage />} />
         <Route path="/demos" element={<DemoManagementPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/audit-logs" element={<AuditLogsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

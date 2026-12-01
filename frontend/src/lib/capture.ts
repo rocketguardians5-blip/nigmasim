@@ -396,6 +396,11 @@ export const screensApi = {
   ) => api.patch<ScreenElement>(`/elements/${elementId}`, body),
   removeElement: (elementId: number) => api.delete<{ message: string }>(`/elements/${elementId}`),
   interactions: (screenId: number) => api.get<Interaction[]>(`/screens/${screenId}/interactions`),
+  backupZipPath: (projectId: number) => `/projects/${projectId}/screens/backup`,
+  runRetention: (projectId: number, keepVersions = 3) =>
+    api.post<{ removed_screens: number; freed_bytes: number }>(
+      `/projects/${projectId}/screens/retention?keep_versions=${keepVersions}`,
+    ),
   screenshotPath: (screenId: number, masked = true) =>
     `/screens/${screenId}/screenshot?masked=${masked}`,
   screenshotUrl: (screenId: number, masked = true) =>
