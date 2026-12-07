@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { applicationsApi, downloadWithAuth, projectsApi, ApiError } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { screensApi } from '../lib/capture'
+import { LAST_APP_KEY, LAST_PROJECT_KEY, keepOr, usePersistedId } from '../lib/selection'
 import type { NavigationNode, Screen, ScreenCategory, ScreenVersion } from '../lib/capture'
 import { useAuth } from '../lib/auth'
 import {
@@ -41,8 +42,8 @@ export function ScreenRepositoryPage() {
   const [params, setParams] = useSearchParams()
   const [apps, setApps] = useState<Application[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [appId, setAppId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
+  const [appId, setAppId] = usePersistedId(LAST_APP_KEY)
+  const [projectId, setProjectId] = usePersistedId(LAST_PROJECT_KEY)
   const [screens, setScreens] = useState<Screen[]>([])
   const [categories, setCategories] = useState<ScreenCategory[]>([])
   const [navTree, setNavTree] = useState<NavigationNode[]>([])
@@ -74,10 +75,8 @@ export function ScreenRepositoryPage() {
       try {
         const page = await applicationsApi.list()
         setApps(page.items)
-        if (page.items.length > 0 && !appId) {
-          const firstApproved = page.items.find((a) => a.authorization_status === 'approved')
-          setAppId((firstApproved ?? page.items[0]).id)
-        }
+        const firstApproved = page.items.find((a) => a.authorization_status === 'approved')
+        setAppId((cur) => keepOr(page.items, cur, firstApproved))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat aplikasi')
       }
@@ -91,7 +90,8 @@ export function ScreenRepositoryPage() {
       try {
         const page = await projectsApi.listByApplication(appId)
         setProjects(page.items)
-        if (page.items.length > 0 && !projectId) setProjectId(page.items[0].id)
+        const qp = Number(params.get('project')) || null
+        setProjectId((cur) => qp ?? keepOr(page.items, cur))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat project')
       }

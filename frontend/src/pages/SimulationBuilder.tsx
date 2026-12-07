@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { applicationsApi, projectsApi, ApiError } from '../lib/api'
+import { LAST_APP_KEY, LAST_PROJECT_KEY, keepOr, usePersistedId } from '../lib/selection'
 import type { Application, Project } from '../lib/api'
 import {
   simulationApi,
@@ -23,8 +24,8 @@ export function SimulationBuilderPage() {
   const { can } = useAuth()
   const [apps, setApps] = useState<Application[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [appId, setAppId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
+  const [appId, setAppId] = usePersistedId(LAST_APP_KEY)
+  const [projectId, setProjectId] = usePersistedId(LAST_PROJECT_KEY)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -44,7 +45,7 @@ export function SimulationBuilderPage() {
         const page = await applicationsApi.list()
         setApps(page.items)
         const approved = page.items.find((a) => a.authorization_status === 'approved')
-        if (approved) setAppId(approved.id)
+        setAppId((cur) => keepOr(page.items, cur, approved))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat aplikasi')
       }
@@ -62,7 +63,7 @@ export function SimulationBuilderPage() {
       try {
         const page = await projectsApi.listByApplication(appId)
         setProjects(page.items)
-        if (page.items.length > 0) setProjectId(page.items[0].id)
+        setProjectId((cur) => keepOr(page.items, cur))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat project')
       }

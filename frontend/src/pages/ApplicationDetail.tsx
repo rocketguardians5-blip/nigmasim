@@ -56,9 +56,6 @@ export function ApplicationDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const [createOpen, setCreateOpen] = useState(false)
-  const [projectName, setProjectName] = useState('')
-  const [projectDesc, setProjectDesc] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -102,27 +99,6 @@ export function ApplicationDetailPage() {
   useEffect(() => {
     void load()
   }, [load])
-
-  async function submitProject() {
-    if (!app) return
-    setSaving(true)
-    setFormError(null)
-    try {
-      await projectsApi.create(app.id, {
-        name: projectName.trim(),
-        description: projectDesc.trim() || undefined,
-      })
-      setCreateOpen(false)
-      setProjectName('')
-      setProjectDesc('')
-      setNotice('Project dibuat dengan status Draft.')
-      await load()
-    } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : 'Gagal membuat project')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   function openEditApp() {
     if (!app) return
@@ -321,18 +297,11 @@ export function ApplicationDetailPage() {
         title="Project"
         description="Satu project = satu upaya pembuatan simulasi dari aplikasi ini."
         className="mt-6"
-        actions={
-          can('projects:write') ? (
-            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!canCapture}>
-              Project baru
-            </Button>
-          ) : undefined
-        }
       >
         {projects.length === 0 ? (
           <EmptyState
             title="Belum ada project"
-            description="Buat project untuk mulai.capture layar dan membangun simulasi."
+            description="Buat project di Capture Studio untuk mulai capture layar dan membangun simulasi."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -399,43 +368,6 @@ export function ApplicationDetailPage() {
           </div>
         )}
       </Card>
-
-      <Modal
-        open={createOpen}
-        title="Buat Project"
-        description="Project dipakai untuk menampung hasil capture, rekonstruksi, dan simulasi."
-        onClose={() => setCreateOpen(false)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              Batal
-            </Button>
-            <Button onClick={() => void submitProject()} loading={saving}>
-              Buat
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3.5">
-          {formError && <Alert tone="danger">{formError}</Alert>}
-          <Field label="Nama project" required>
-            <input
-              className="input"
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              placeholder="Pilot Demo Klien"
-            />
-          </Field>
-          <Field label="Deskripsi">
-            <textarea
-              className="input min-h-[70px]"
-              value={projectDesc}
-              onChange={(e) => setProjectDesc(e.target.value)}
-              placeholder="Tujuan project"
-            />
-          </Field>
-        </div>
-      </Modal>
 
       <Modal
         open={editProjectTarget !== null}

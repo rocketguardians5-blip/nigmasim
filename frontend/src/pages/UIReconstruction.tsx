@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { applicationsApi, projectsApi, ApiError } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { screensApi } from '../lib/capture'
+import { LAST_APP_KEY, LAST_PROJECT_KEY, keepOr, lastScreenKey, readId, usePersistedId, writeId } from '../lib/selection'
 import type { Screen } from '../lib/capture'
 import { reconstructionApi } from '../lib/reconstruction'
 import type { Reconstruction, ReconstructionComponent, UsabilityCheckResult } from '../lib/reconstruction'
@@ -90,10 +91,10 @@ export function UIReconstructionPage() {
   const { can } = useAuth()
   const [apps, setApps] = useState<Application[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [appId, setAppId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
+  const [appId, setAppId] = usePersistedId(LAST_APP_KEY)
+  const [projectId, setProjectId] = usePersistedId(LAST_PROJECT_KEY)
   const [screens, setScreens] = useState<Screen[]>([])
-  const [screenId, setScreenId] = useState<number | null>(null)
+  const [screenId, setScreenId] = useState<number | null>(() => (projectId ? readId(lastScreenKey(projectId)) : null))
   const [draft, setDraft] = useState<Reconstruction | null>(null)
   const [screenshot, setScreenshot] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -278,7 +279,7 @@ export function UIReconstructionPage() {
         const page = await applicationsApi.list()
         setApps(page.items)
         const approved = page.items.find((a) => a.authorization_status === 'approved')
-        if (approved) setAppId(approved.id)
+        setAppId((cur) => keepOr(page.items, cur, approved))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat aplikasi')
       }
@@ -286,17 +287,25 @@ export function UIReconstructionPage() {
   }, [])
 
   useEffect(() => {
-    if (!appId) return
+    if (!appId) {
+      setProjects([])
+      setScreens([])
+      return
+    }
     void (async () => {
       try {
         const page = await projectsApi.listByApplication(appId)
         setProjects(page.items)
-        if (page.items.length > 0) setProjectId(page.items[0].id)
+        setProjectId((cur) => keepOr(page.items, cur))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat project')
       }
     })()
   }, [appId])
+
+  useEffect(() => {
+    if (projectId && screenId) writeId(lastScreenKey(projectId), screenId)
+  }, [projectId, screenId])
 
   const loadScreens = useCallback(async () => {
     if (!projectId) {
@@ -306,8 +315,8 @@ export function UIReconstructionPage() {
     try {
       const page = await screensApi.list(projectId, { latest_only: true })
       setScreens(page.items)
-      // Layar pertama langsung dipilih supaya tidak perlu klik lagi.
-      setScreenId((current) => current ?? page.items[0]?.id ?? null)
+      const saved = readId(lastScreenKey(projectId))
+      setScreenId((cur) => keepOr(page.items, cur ?? saved))
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal memuat daftar layar')
     }
@@ -426,7 +435,7 @@ export function UIReconstructionPage() {
     }
   }, [screenId, draft, pendingApproveStatus])
 
-  if (!appId) {
+  if (apps.length === 0) {
     return (
       <EmptyState title="Belum ada aplikasi" description="Buat aplikasi di halaman Application Registry." />
     )
@@ -476,6 +485,7 @@ export function UIReconstructionPage() {
           <Field label="Project">
             <select
               className="input min-w-[170px]"
+              disabled={!appId}
               value={projectId ?? ''}
               onChange={(e) => {
                 setProjectId(Number(e.target.value) || null)
@@ -494,6 +504,7 @@ export function UIReconstructionPage() {
           <Field label="Layar">
             <select
               className="input min-w-[220px]"
+              disabled={!projectId}
               value={screenId ?? ''}
               onChange={(e) => {
                 const nextId = Number(e.target.value) || null

@@ -223,6 +223,7 @@ export const captureApi = {
     device: 'desktop' | 'tablet' | 'phone' = 'desktop',
   ) =>
     api.post<CaptureSession>(`/projects/${projectId}/capture-sessions`, { notes, device }),
+  ensureWorker: () => api.post<{ status: string; url: string }>('/capture-worker/ensure'),
   launchConfig: (sessionId: number) =>
     api.get<{
       url: string
