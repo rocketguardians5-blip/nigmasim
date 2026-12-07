@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { applicationsApi, projectsApi, ApiError } from '../lib/api'
 import type { Application, Project } from '../lib/api'
 import { captureApi, getWorkerUrl, screensApi, setWorkerUrl, workerApi } from '../lib/capture'
+import { LAST_APP_KEY, LAST_PROJECT_KEY, keepOr, usePersistedId } from '../lib/selection'
 import type { CaptureSession, Screen, WorkerHealth, WorkerState } from '../lib/capture'
 import { useAuth } from '../lib/auth'
 import {
@@ -12,6 +13,7 @@ import {
   Card,
   EmptyState,
   Field,
+  Modal,
   PageHeader,
 } from '../components/ui'
 import { IconExternal } from '../components/icons'
@@ -28,8 +30,8 @@ export function CaptureStudioPage() {
   const { can } = useAuth()
   const [apps, setApps] = useState<Application[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [appId, setAppId] = useState<number | null>(null)
-  const [projectId, setProjectId] = useState<number | null>(null)
+  const [appId, setAppId] = usePersistedId(LAST_APP_KEY)
+  const [projectId, setProjectId] = usePersistedId(LAST_PROJECT_KEY)
   const [session, setSession] = useState<CaptureSession | null>(null)
   const [workerState, setWorkerState] = useState<WorkerState | null>(null)
   const [screens, setScreens] = useState<Screen[]>([])
@@ -47,6 +49,11 @@ export function CaptureStudioPage() {
   const [workerUrl, setWorkerUrlState] = useState<string>(() => getWorkerUrl())
   const [showConfigWorker, setShowConfigWorker] = useState(false)
   const [workerUrlInput, setWorkerUrlInput] = useState<string>(() => getWorkerUrl())
+  const [createOpen, setCreateOpen] = useState(false)
+  const [projectName, setProjectName] = useState('')
+  const [projectDesc, setProjectDesc] = useState('')
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
 
   const isRemoteHostWithLocalWorker = useMemo(() => {
     if (typeof window === 'undefined') return false
@@ -59,13 +66,21 @@ export function CaptureStudioPage() {
   const checkWorkerConnection = useCallback(async () => {
     setCheckingWorker(true)
     try {
-      const h = await workerApi.health()
+      let h: WorkerHealth
+      try {
+        h = await workerApi.health()
+      } catch {
+        // Worker mati: minta backend menyalakannya, lalu cek ulang.
+        await captureApi.ensureWorker()
+        h = await workerApi.health()
+      }
       setWorkerHealth(h)
       setWorkerOnline(true)
       setWorkerError(null)
-    } catch {
+    } catch (err) {
       setWorkerHealth(null)
       setWorkerOnline(false)
+      if (err instanceof ApiError) setWorkerError(err.message)
     } finally {
       setCheckingWorker(false)
     }
@@ -82,7 +97,7 @@ export function CaptureStudioPage() {
         const page = await applicationsApi.list()
         setApps(page.items)
         const approved = page.items.filter((a) => a.authorization_status === 'approved')
-        if (approved.length > 0) setAppId(approved[0].id)
+        setAppId((cur) => keepOr(approved, cur))
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Gagal memuat aplikasi')
       }
@@ -99,7 +114,7 @@ export function CaptureStudioPage() {
       try {
         const page = await projectsApi.listByApplication(appId)
         setProjects(page.items)
-        setProjectId(page.items.length > 0 ? page.items[0].id : null)
+        setProjectId((cur) => keepOr(page.items, cur))
         setSession(null)
         setWorkerState(null)
         setScreens([])
@@ -144,6 +159,32 @@ export function CaptureStudioPage() {
   }, [session])
 
   const selectedApp = useMemo(() => apps.find((a) => a.id === appId), [apps, appId])
+
+  async function submitProject() {
+    if (!appId || !projectName.trim()) return
+    setCreatingProject(true)
+    setCreateError(null)
+    try {
+      const created = await projectsApi.create(appId, {
+        name: projectName.trim(),
+        description: projectDesc.trim() || undefined,
+      })
+      const page = await projectsApi.listByApplication(appId)
+      setProjects(page.items)
+      setProjectId(created.id)
+      setSession(null)
+      setWorkerState(null)
+      setScreens([])
+      setCreateOpen(false)
+      setProjectName('')
+      setProjectDesc('')
+      setNotice(`Project "${created.name}" dibuat dan dipilih.`)
+    } catch (err) {
+      setCreateError(err instanceof ApiError ? err.message : 'Gagal membuat project')
+    } finally {
+      setCreatingProject(false)
+    }
+  }
 
   async function run<T>(action: () => Promise<T>, message: string): Promise<void> {
     setBusy(true)
@@ -470,7 +511,23 @@ export function CaptureStudioPage() {
           )}
         </Card>
 
-        <Card title="Project">
+        <Card
+          title="Project"
+          actions={
+            can('projects:write') ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setCreateError(null)
+                  setCreateOpen(true)
+                }}
+                disabled={!appId || selectedApp?.authorization_status !== 'approved'}
+              >
+                Project baru
+              </Button>
+            ) : undefined
+          }
+        >
           <Field label="Project">
             <select
               className="input"
@@ -491,7 +548,7 @@ export function CaptureStudioPage() {
           </Field>
           {projects.length === 0 && appId && (
             <p className="mt-3 text-xs text-slate-500">
-              Belum ada project. Buat dulu di halaman detail aplikasi.
+              Belum ada project. Klik <strong>Project baru</strong> di kanan atas card ini.
             </p>
           )}
         </Card>
@@ -682,6 +739,54 @@ export function CaptureStudioPage() {
           </Alert>
         </div>
       )}
+
+      <Modal
+        open={createOpen}
+        title="Buat Project"
+        description="Project dipakai untuk menampung hasil capture, rekonstruksi, dan simulasi."
+        onClose={() => setCreateOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              onClick={() => void submitProject()}
+              loading={creatingProject}
+              disabled={!projectName.trim()}
+            >
+              Buat
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submitProject()
+          }}
+          className="space-y-3.5"
+        >
+          {createError && <Alert tone="danger">{createError}</Alert>}
+          <Field label="Nama project" required>
+            <input
+              className="input"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Pilot Demo Klien"
+              autoFocus
+            />
+          </Field>
+          <Field label="Deskripsi">
+            <textarea
+              className="input min-h-[70px]"
+              value={projectDesc}
+              onChange={(e) => setProjectDesc(e.target.value)}
+              placeholder="Tujuan project"
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   )
 }
